@@ -130,6 +130,8 @@ class WindowManager {
         } else {
             statusText = "Error: Accessibility permissions required"
             print("Pin failed: Accessibility permissions not granted")
+            // A pin that silently does nothing reads as a broken app
+            showOnboarding()
         }
     }
 
