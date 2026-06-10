@@ -54,7 +54,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.trackTarget()
+            self?.trackTarget(force: true)
         }
         print("PinOverlay: started for window \(windowID)")
     }
@@ -115,20 +115,31 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     private func captureStill() {
         guard #available(macOS 14.0, *), !capturingStill else { return }
         capturingStill = true
-        Task {
+        let size = lastFrame.size // read on the main thread (caller is main)
+        Task(priority: .utility) {
             defer { Task { @MainActor in self.capturingStill = false } }
-            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-                  let target = content.windows.first(where: { $0.windowID == targetWindowID }),
-                  target.frame.width > 0 else { return }
+            // Resolve the window once, then reuse the filter every frame:
+            // re-fetching the whole shareable-content list 3x/sec was wasteful
+            let filter: SCContentFilter
+            if let cached = cachedFilter {
+                filter = cached
+            } else {
+                guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                      let target = content.windows.first(where: { $0.windowID == targetWindowID }) else { return }
+                filter = SCContentFilter(desktopIndependentWindow: target)
+                cachedFilter = filter
+            }
             let config = SCStreamConfiguration()
             let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-            config.width = Int(target.frame.width * scale)
-            config.height = Int(target.frame.height * scale)
+            config.width = max(1, Int(size.width * scale))
+            config.height = max(1, Int(size.height * scale))
             config.showsCursor = false
             config.ignoreShadowsDisplay = true
             config.ignoreShadowsSingleWindow = true
-            let filter = SCContentFilter(desktopIndependentWindow: target)
-            guard let cgImage = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { return }
+            guard let cgImage = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else {
+                cachedFilter = nil // window may have changed; re-resolve next time
+                return
+            }
             await MainActor.run {
                 self.contentLayer?.contents = cgImage
                 self.removePlaceholder()
@@ -166,6 +177,8 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
     private var streamActive = false
     private var capturingStill = false
+    private var cachedFilter: SCContentFilter?
+    private var hiddenTick = false
     private var snapshotTimer: Timer?
     private let snapshotInterval: TimeInterval = 0.3 // ~3fps: live enough, cheap
     private var delayedStop: DispatchWorkItem?
@@ -298,19 +311,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
             }
 
             let filter = SCContentFilter(desktopIndependentWindow: target)
-            let config = SCStreamConfiguration()
-            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-            config.width = Int(target.frame.width * scale)
-            config.height = Int(target.frame.height * scale)
-            config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
-            config.queueDepth = 5
-            config.showsCursor = false
-            config.pixelFormat = kCVPixelFormatType_32BGRA
-            if #available(macOS 14.0, *) {
-                config.ignoreShadowsDisplay = true
-                config.ignoreShadowsSingleWindow = true
-            }
-
+            let config = mirrorConfig(width: target.frame.width, height: target.frame.height)
             let stream = SCStream(filter: filter, configuration: config, delegate: self)
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
             try await stream.startCapture()
@@ -327,67 +328,96 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         }
     }
 
-    private func trackTarget() {
-        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], targetWindowID) as? [[String: Any]])?.first,
-              let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
-              let frame = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else {
-            guard !stoppedOverlay else { return }
-            // Window no longer exists; closed windows are gone for good
-            print("PinOverlay: target window disappeared")
-            onTargetGone?()
-            return
-        }
-        updateVisibility()
-        guard frame != lastFrame else { return }
-        let sizeChanged = frame.size != lastFrame.size
-        lastFrame = frame
-        overlayWindow?.setFrame(Self.appKitRect(fromCGRect: style == .ghost ? Self.chipRect(over: frame) : frame), display: true)
-        if style == .mirror, sizeChanged, let stream {
-            let config = SCStreamConfiguration()
-            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-            config.width = Int(frame.width * scale)
-            config.height = Int(frame.height * scale)
-            config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
-            config.queueDepth = 5
-            config.showsCursor = false
-            config.pixelFormat = kCVPixelFormatType_32BGRA
-            stream.updateConfiguration(config) { error in
-                if let error { print("PinOverlay: resize reconfigure failed: \(error)") }
-            }
-        }
-    }
+    private enum Cover { case civilian, peer }
 
-    // Mirror only while another app's window covers the target; the window
-    // list is front to back, so whichever we meet first decides
-    private func updateVisibility() {
+    // One window-server query per tick yields both the target's position and
+    // its occlusion; a separate per-tick query for each was the main idle cost.
+    private func trackTarget(force: Bool = false) {
+        // ~5Hz while hidden (occlusion backstop only — the activation observer
+        // catches the common cover/uncover trigger instantly); 10Hz while
+        // visible so the mirror follows a moving window smoothly
+        if !force, !(overlayWindow?.isVisible ?? false) {
+            hiddenTick.toggle()
+            if hiddenTick { return }
+        }
+
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
         let ownPID = NSRunningApplication.current.processIdentifier
         let hitArea = lastFrame.insetBy(dx: 2, dy: 2)
 
+        // Front to back: the first window that covers the target decides
+        // occlusion; the target's own entry gives its current bounds
+        var cover: Cover?
+        var targetBounds: CGRect?
         for entry in list {
             let number = (entry[kCGWindowNumber as String] as? Int).map(CGWindowID.init)
             if number == targetWindowID {
-                // Target is visible. If its app is frontmost the user clicked
-                // into it: kill capture right away so the system pill clears.
-                let targetFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == targetOwnerPID
-                hide(keepWarm: !targetFrontmost)
-                return
+                if let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary {
+                    targetBounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary)
+                }
+                break // reached the target; nothing below it can cover it
             }
-            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+            guard cover == nil,
+                  let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
                   pid != ownPID, pid != targetOwnerPID,
                   let layer = entry[kCGWindowLayer as String] as? Int, layer == 0,
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { continue }
             if bounds.intersects(hitArea) {
-                if let number, isPinnedPeer?(number) == true {
-                    hide()
-                    return
-                }
-                show()
-                return
+                cover = (number.map { isPinnedPeer?($0) == true } ?? false) ? .peer : .civilian
             }
         }
-        hide(keepWarm: false) // target not on screen (minimized or another Space)
+
+        guard let frame = targetBounds else {
+            // Off screen: one extra query distinguishes a closed window (gone)
+            // from a minimized one (still pinned, overlay just hidden)
+            let stillExists = !((CGWindowListCopyWindowInfo([.optionIncludingWindow], targetWindowID) as? [[String: Any]])?.isEmpty ?? true)
+            if stillExists {
+                hide(keepWarm: false)
+            } else if !stoppedOverlay {
+                print("PinOverlay: target window disappeared")
+                onTargetGone?()
+            }
+            return
+        }
+
+        switch cover {
+        case .civilian:
+            show()
+        case .peer:
+            hide() // another pinned window covers this one: stand down
+        case nil:
+            // Nothing covering. If the target's app is frontmost the user
+            // clicked into it: drop capture now so the system pill clears.
+            let targetFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == targetOwnerPID
+            hide(keepWarm: !targetFrontmost)
+        }
+
+        guard frame != lastFrame else { return }
+        let sizeChanged = frame.size != lastFrame.size
+        lastFrame = frame
+        overlayWindow?.setFrame(Self.appKitRect(fromCGRect: style == .ghost ? Self.chipRect(over: frame) : frame), display: true)
+        if style == .mirror, sizeChanged, let stream {
+            stream.updateConfiguration(mirrorConfig(width: frame.width, height: frame.height)) { error in
+                if let error { print("PinOverlay: resize reconfigure failed: \(error)") }
+            }
+        }
+    }
+
+    private func mirrorConfig(width: CGFloat, height: CGFloat) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        config.width = Int(width * scale)
+        config.height = Int(height * scale)
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        config.queueDepth = 5
+        config.showsCursor = false
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        if #available(macOS 14.0, *) {
+            config.ignoreShadowsDisplay = true
+            config.ignoreShadowsSingleWindow = true
+        }
+        return config
     }
 
     // CGWindow coordinates are top-left relative to the primary display;
