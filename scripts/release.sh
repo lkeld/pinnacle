@@ -33,13 +33,21 @@ xcodebuild -project "$ROOT/AlwaysOnTop.xcodeproj" -scheme "$SCHEME" -configurati
   CODE_SIGN_STYLE=Manual \
   "CODE_SIGN_IDENTITY=$SIGN_ID" \
   DEVELOPMENT_TEAM="$TEAM_ID" \
-  --timestamp build | tail -1
+  OTHER_CODE_SIGN_FLAGS="--timestamp" \
+  build | tail -1
 
 echo "==> Verifying signature"
 codesign --verify --deep --strict --verbose=2 "$APP"
 codesign -dvv "$APP" 2>&1 | grep -E "Authority|flags|TeamIdentifier"
 
-echo "==> Building DMG"
+echo "==> Notarizing the app (so its ticket is stapled and works offline)"
+APP_ZIP="$BUILD/$APP_NAME.zip"
+ditto -c -k --keepParent "$APP" "$APP_ZIP"
+xcrun notarytool submit "$APP_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+xcrun stapler staple "$APP"
+rm -f "$APP_ZIP"
+
+echo "==> Building DMG from the stapled app"
 mkdir -p "$ROOT/dist"
 rm -f "$DMG"
 STAGING="$(mktemp -d)"
@@ -48,14 +56,13 @@ ln -s /Applications "$STAGING/Applications"
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGING"
 
-echo "==> Notarizing (this can take a few minutes)"
+echo "==> Signing, notarizing, and stapling the DMG"
+codesign --force --sign "$SIGN_ID" --timestamp "$DMG"
 xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
-
-echo "==> Stapling"
 xcrun stapler staple "$DMG"
 xcrun stapler validate "$DMG"
 
-echo "==> Gatekeeper assessment"
-spctl --assess --type open --context context:primary-signature -v "$DMG" || true
+echo "==> Gatekeeper assessment (app + DMG)"
+spctl --assess --type open --context context:primary-signature -v "$DMG"
 
 echo "==> Done: $DMG"
