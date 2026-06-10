@@ -10,13 +10,27 @@ import ServiceManagement
 @_silgen_name("_AXUIElementGetWindow")
 func _AXUIElementGetWindow(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
 
+// One pinned window and its enforcement state
+final class Pin {
+    let app: NSRunningApplication
+    let window: AXUIElement
+    let windowID: CGWindowID
+    let title: String
+    var overlay: PinOverlay?
+
+    init(app: NSRunningApplication, window: AXUIElement, windowID: CGWindowID, title: String) {
+        self.app = app
+        self.window = window
+        self.windowID = windowID
+        self.title = title
+    }
+}
+
 class WindowManager {
     var runningApps: [NSRunningApplication] = []
-    var selectedAppName: String?
-    var statusText: String = "Select an app to begin"
+    var statusText: String = "Nothing pinned"
 
-    private var selectedApp: NSRunningApplication?
-    private var isPinned: Bool = false
+    private var pins: [Pin] = []
     private var statusItem: NSStatusItem?
     private var statusMenu = NSMenu()
     private var pickerPopover: NSPopover?
@@ -25,12 +39,11 @@ class WindowManager {
     private var onboardingWindow: NSWindow?
     private var onboardingCloseObserver: Any?
     private var appSelectionWindow: NSWindow?
+    private var pickerResignObserver: Any?
     private var toastWindow: NSWindow?
     private let pinCheckInterval: TimeInterval = 0.5 // Check pinning every 0.5 seconds
     private let defaults = UserDefaults.standard
     private let themeManager = ThemeManager.shared
-    private var pinOverlay: PinOverlay?
-    private var pinnedWindow: AXUIElement?
     private var ineffectiveRaises = 0
     private var requestedScreenCapture = false
 
@@ -46,102 +59,19 @@ class WindowManager {
         restoreLastPinnedApp()
     }
 
-    // Restore last pinned app if persistence is enabled
-    private func restoreLastPinnedApp() {
-        guard defaults.bool(forKey: "isAppPersistenceEnabled"),
-              let bundleID = defaults.string(forKey: "lastPinnedAppBundleID") else {
-            print("No persisted app to restore or persistence disabled")
-            return
-        }
+    // MARK: - Pinning
 
-        // Find the app in running applications
-        if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }),
-           app.activationPolicy == .regular,
-           app.bundleIdentifier != NSRunningApplication.current.bundleIdentifier {
-            selectedApp = app
-            selectedAppName = app.localizedName
-            statusText = "Selected: \(selectedAppName ?? "Unknown")"
-            print("Restoring persisted app: \(selectedAppName ?? "Unknown") (Bundle ID: \(bundleID))")
-
-            // Attempt to pin the app if Accessibility permissions are granted
-            if AXIsProcessTrusted() {
-                let axApp = AXUIElementCreateApplication(app.processIdentifier)
-                if let window = getAccessibleWindow(from: axApp) {
-                    togglePinState(for: window) // Pins the app
-                    showPinNotification()
-                } else {
-                    statusText = "Error: Cannot access window of persisted app"
-                    print("Restore failed: Cannot access window")
-                }
-            } else {
-                statusText = "Error: Accessibility permissions required for persisted app"
-                print("Restore failed: Accessibility permissions not granted")
-            }
-        } else {
-            // Clear persisted data if the app is not running
-            defaults.removeObject(forKey: "lastPinnedAppBundleID")
-            print("Persisted app not running or invalid: \(bundleID)")
-        }
-
-        updateStatusBarItem()
-        updateMenuItems()
+    var pinnedWindowIDs: Set<CGWindowID> {
+        Set(pins.map(\.windowID))
     }
 
-    // Setup keyboard shortcut listener
-    private func setupKeyboardShortcut() {
-        KeyboardShortcuts.onKeyUp(for: .pinAppShortcut) { [weak self] in
-            guard let self = self else { return }
-            if self.isPinned {
-                self.unpinCurrentApp()
-                self.closePicker()
-            } else if self.appSelectionWindow != nil || self.pickerPopover?.isShown == true {
-                self.closePicker()
-                print("App selection closed via shortcut")
-            } else {
-                // Show popup to select a new app
-                self.showAppSelectionPopup()
-            }
-        }
-        print("Keyboard shortcut listener set up for pinAppShortcut")
+    private var pinSummary: String {
+        pins.isEmpty ? "Nothing pinned" : "\(pins.count) pinned"
     }
 
-    private func unpinCurrentApp() {
-        guard let app = selectedApp, AXIsProcessTrusted() else { return }
-        let window = pinnedWindow ?? getAccessibleWindow(from: AXUIElementCreateApplication(app.processIdentifier))
-        if let window {
-            togglePinState(for: window)
-            showUnpinNotification()
-        } else {
-            statusText = "Error: Cannot access window"
-            print("Unpin failed: Error accessing window")
-        }
-    }
-
-    // Standard (pinnable) windows of an app with their titles, for the picker
-    func standardWindows(for app: NSRunningApplication) -> [PinnableWindow] {
-        guard AXIsProcessTrusted() else { return [] }
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return [] }
-        return windows.compactMap { window in
-            var subroleRef: CFTypeRef?
-            AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subroleRef)
-            guard (subroleRef as? String) == kAXStandardWindowSubrole as String else { return nil }
-            var titleRef: CFTypeRef?
-            AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)
-            let title = (titleRef as? String) ?? ""
-            var windowID: CGWindowID = 0
-            _AXUIElementGetWindow(window, &windowID)
-            return PinnableWindow(element: window, windowID: windowID, title: title.isEmpty ? (app.localizedName ?? "Untitled window") : title)
-        }
-    }
-
-    // Shared by the shortcut popup and the menu bar popover; window nil means
-    // pin the app's frontmost window
-    private func pin(app: NSRunningApplication, window: AXUIElement?) {
-        appSelected(app.localizedName)
-        selectedApp = app
+    // Pins the window, or unpins it if it already is — one path for both so
+    // every picker click is a toggle
+    func pin(app: NSRunningApplication, window: AXUIElement?) {
         guard AXIsProcessTrusted() else {
             statusText = "Error: Accessibility permissions required"
             print("Pin failed: Accessibility permissions not granted")
@@ -149,52 +79,246 @@ class WindowManager {
             showOnboarding()
             return
         }
-        let target = window ?? getAccessibleWindow(from: AXUIElementCreateApplication(app.processIdentifier))
-        if let target {
-            togglePinState(for: target)
-            showPinNotification()
-        } else {
+        guard let target = window ?? getAccessibleWindow(from: AXUIElementCreateApplication(app.processIdentifier)) else {
             statusText = "Error: Cannot access window"
             print("Pin failed: Error accessing window")
+            updateMenuItems()
+            return
+        }
+
+        let windowID = resolveWindowID(for: target, pid: app.processIdentifier)
+        if let existing = pins.first(where: { CFEqual($0.window, target) || ($0.windowID != 0 && $0.windowID == windowID) }) {
+            unpin(existing)
+            return
+        }
+
+        let pin = Pin(app: app, window: target, windowID: windowID,
+                      title: windowTitle(of: target) ?? app.localizedName ?? "Window")
+        pins.append(pin)
+
+        raiseWindow(target)
+        app.activate(options: [])
+        // Activation fronts the app's last-focused window; for multi-window
+        // apps like Chrome that is often not the one being pinned
+        raiseWithinApp(target)
+
+        if defaults.string(forKey: "lastPinnedAppBundleID") == nil, let bundleID = app.bundleIdentifier {
+            defaults.set(bundleID, forKey: "lastPinnedAppBundleID")
+        }
+
+        // Mirror immediately wherever raising is known dead: macOS 26 always
+        // ignores it, and raiseIneffective records it proven on this system
+        if Permissions.screenRecordingRequired || defaults.bool(forKey: "raiseIneffective") {
+            startOverlay(for: pin)
+        }
+        if pins.contains(where: { $0.overlay == nil }) {
+            startPinTimer()
+        }
+
+        statusText = pinSummary
+        showToast(pinned: true)
+        updateStatusBarItem()
+        updateMenuItems()
+        print("Pinned \(pin.title) (windowID \(windowID)), total pins: \(pins.count)")
+    }
+
+    private func unpin(_ pin: Pin, toast: Bool = true) {
+        pin.overlay?.stop()
+        pin.overlay = nil
+        pins.removeAll { $0 === pin }
+        if pins.isEmpty {
+            stopPinTimer()
+            defaults.removeObject(forKey: "lastPinnedAppBundleID")
+        }
+        statusText = pinSummary
+        if toast {
+            showToast(pinned: false)
+        }
+        updateStatusBarItem()
+        updateMenuItems()
+        print("Unpinned \(pin.title), remaining pins: \(pins.count)")
+    }
+
+    private func unpinAll() {
+        for pin in pins.reversed() {
+            unpin(pin, toast: false)
+        }
+        showToast(pinned: false)
+    }
+
+    // _AXUIElementGetWindow occasionally returns 0; fall back to matching the
+    // AX frame against the app's entries in the window list
+    private func resolveWindowID(for window: AXUIElement, pid: pid_t) -> CGWindowID {
+        var windowID: CGWindowID = 0
+        _AXUIElementGetWindow(window, &windowID)
+        if windowID != 0 { return windowID }
+        guard let frame = windowFrame(of: window),
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return 0
+        }
+        for entry in list {
+            guard let entryPID = entry[kCGWindowOwnerPID as String] as? pid_t, entryPID == pid,
+                  let number = entry[kCGWindowNumber as String] as? Int,
+                  let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { continue }
+            if abs(bounds.midX - frame.midX) < 5, abs(bounds.midY - frame.midY) < 5 {
+                return CGWindowID(number)
+            }
+        }
+        return 0
+    }
+
+    // Make a specific window the app's main window so activation fronts it,
+    // not whichever window the app last focused
+    private func raiseWithinApp(_ window: AXUIElement) {
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    }
+
+    private func windowTitle(of window: AXUIElement) -> String? {
+        var titleRef: CFTypeRef?
+        AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)
+        guard let title = titleRef as? String, !title.isEmpty else { return nil }
+        return title
+    }
+
+    // Restore last pinned app if persistence is enabled
+    private func restoreLastPinnedApp() {
+        guard defaults.bool(forKey: "isAppPersistenceEnabled"),
+              let bundleID = defaults.string(forKey: "lastPinnedAppBundleID") else {
+            print("No persisted app to restore or persistence disabled")
+            return
+        }
+        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }),
+              app.activationPolicy == .regular else {
+            defaults.removeObject(forKey: "lastPinnedAppBundleID")
+            print("Persisted app not running or invalid: \(bundleID)")
+            return
+        }
+        guard AXIsProcessTrusted() else {
+            print("Restore skipped: Accessibility permissions not granted")
+            return
+        }
+        print("Restoring persisted app: \(bundleID)")
+        pin(app: app, window: nil)
+    }
+
+    // MARK: - Enforcement (pre-macOS 26 raise path)
+
+    private func startPinTimer() {
+        guard pinTimer == nil else { return }
+        pinTimer = Timer.scheduledTimer(withTimeInterval: pinCheckInterval, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let raisePins = self.pins.filter { $0.overlay == nil }
+            guard !raisePins.isEmpty else {
+                self.stopPinTimer()
+                return
+            }
+            // Raise without activating so keyboard focus stays where the user is working (issue #3)
+            var raisedAny = false
+            for pin in raisePins where self.isWindowObscured(pin.window, ownerPID: pin.app.processIdentifier) {
+                self.raiseWindow(pin.window)
+                raisedAny = true
+            }
+            // macOS 26 accepts the raise but does nothing: still obscured next
+            // tick. After a few of those, switch to mirroring for good.
+            if raisedAny {
+                self.ineffectiveRaises += 1
+                if self.ineffectiveRaises >= 3 {
+                    self.defaults.set(true, forKey: "raiseIneffective")
+                    for pin in raisePins {
+                        self.startOverlay(for: pin)
+                    }
+                }
+            } else {
+                self.ineffectiveRaises = 0
+            }
         }
     }
 
-    private func closePicker() {
-        appSelectionWindow?.close()
-        appSelectionWindow = nil
-        pickerPopover?.close()
-        pickerPopover = nil
+    private func stopPinTimer() {
+        pinTimer?.invalidate()
+        pinTimer = nil
     }
 
-    // Show popup for app selection
-    private func showAppSelectionPopup() {
-        // Refresh so apps launched after AlwaysOnTop show up in the list
-        updateRunningApps()
+    // MARK: - Overlay (mirror / snapshot / ghost)
 
-        // Close existing app selection window if open
-        if let window = appSelectionWindow {
-            window.close()
-            appSelectionWindow = nil
+    private func startOverlay(for pin: Pin) {
+        guard pin.overlay == nil else { return }
+
+        // Ghost pins draw a name chip (no Screen Recording, no capture pill);
+        // snapshot pins show a one-shot still (capture for an instant only)
+        let styleKey = defaults.string(forKey: "pinStyle") ?? "mirror"
+        let ghost = styleKey == "ghost"
+
+        if !ghost {
+            guard CGPreflightScreenCaptureAccess() else {
+                if !requestedScreenCapture {
+                    requestedScreenCapture = true
+                    print("Overlay: screen recording needed, showing setup guide")
+                    statusText = "Grant Screen Recording in the setup guide"
+                    showOnboarding()
+                    updateMenuItems()
+                }
+                return
+            }
         }
 
-        // Chromeless glass card: content extends under a hidden title bar
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 320),
-            styleMask: [.titled, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.center()
-        window.title = "Select App to Pin"
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.identifier = NSUserInterfaceItemIdentifier("appSelectionPopup")
-        window.level = .floating
-        window.isReleasedWhenClosed = false
-        window.backgroundColor = .clear // Transparent to allow glass effect
+        let windowID = pin.windowID != 0 ? pin.windowID : resolveWindowID(for: pin.window, pid: pin.app.processIdentifier)
+        guard windowID != 0, let frame = windowFrame(of: pin.window) else {
+            statusText = "Error: Cannot mirror this window"
+            print("Overlay failed for \(pin.title): no window ID")
+            updateMenuItems()
+            return
+        }
 
-        let contentView = AppSelectionView(
+        var style: PinOverlay.Style = .mirror
+        if ghost {
+            style = .ghost
+        } else if styleKey == "snapshot", #available(macOS 14.0, *) {
+            style = .snapshot
+        }
+
+        let overlay = PinOverlay()
+        overlay.onActivateTarget = { [weak self, weak pin] in
+            guard let pin else { return }
+            pin.app.activate(options: [])
+            self?.raiseWithinApp(pin.window)
+            // The real window is coming forward; no reason to keep capturing
+            pin.overlay?.hide(keepWarm: false)
+        }
+        overlay.onTargetGone = { [weak self, weak pin] in
+            guard let self, let pin, self.pins.contains(where: { $0 === pin }) else { return }
+            print("Overlay: target window gone, unpinning \(pin.title)")
+            self.unpin(pin, toast: false)
+        }
+        overlay.start(windowID: windowID, ownerPID: pin.app.processIdentifier, frame: frame,
+                      style: style, appName: pin.app.localizedName, appIcon: pin.app.icon)
+        pin.overlay = overlay
+        print("Overlay engaged for \(pin.title) (windowID \(windowID)), style: \(styleKey)")
+    }
+
+    // MARK: - Keyboard shortcut
+
+    private func setupKeyboardShortcut() {
+        KeyboardShortcuts.onKeyUp(for: .pinAppShortcut) { [weak self] in
+            guard let self = self else { return }
+            if self.appSelectionWindow != nil || self.pickerPopover?.isShown == true {
+                self.closePicker()
+                print("App selection closed via shortcut")
+            } else {
+                self.showAppSelectionPopup()
+            }
+        }
+        print("Keyboard shortcut listener set up for pinAppShortcut")
+    }
+
+    // MARK: - Pickers
+
+    private func makePickerView() -> some View {
+        AppSelectionView(
             apps: runningApps,
+            pinnedIDs: pinnedWindowIDs,
             windowsFor: { [weak self] app in self?.standardWindows(for: app) ?? [] },
             onPick: { [weak self] app, axWindow in
                 self?.pin(app: app, window: axWindow)
@@ -206,12 +330,54 @@ class WindowManager {
                 self?.openSettingsWindow()
             }
         )
-        .environmentObject(themeManager) // Pass ThemeManager to the view
+        .environmentObject(themeManager)
+    }
 
-        window.contentView = NSHostingView(rootView: contentView)
+    private func closePicker() {
+        if let observer = pickerResignObserver {
+            NotificationCenter.default.removeObserver(observer)
+            pickerResignObserver = nil
+        }
+        appSelectionWindow?.close()
+        appSelectionWindow = nil
+        pickerPopover?.close()
+        pickerPopover = nil
+    }
+
+    // Show popup for app selection
+    private func showAppSelectionPopup() {
+        // Refresh so apps launched after Pinnacle show up in the list
+        updateRunningApps()
+        closePicker()
+
+        // Chromeless glass card sized to the settled layout so it doesn't
+        // visibly resize after SwiftUI lays out
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 480),
+            styleMask: [.titled, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.center()
+        window.title = "Pin a Window"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.identifier = NSUserInterfaceItemIdentifier("appSelectionPopup")
+        window.level = .floating
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear // Transparent to allow glass effect
+
+        window.contentView = NSHostingView(rootView: makePickerView())
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         appSelectionWindow = window
+
+        // Clicking anywhere else dismisses, like a menu would
+        pickerResignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            self?.closePicker()
+        }
 
         print("App selection popup opened")
     }
@@ -226,22 +392,8 @@ class WindowManager {
 
         let popover = NSPopover()
         popover.behavior = .transient
-        popover.contentSize = NSSize(width: 400, height: 440)
-        let contentView = AppSelectionView(
-            apps: runningApps,
-            windowsFor: { [weak self] app in self?.standardWindows(for: app) ?? [] },
-            onPick: { [weak self] app, axWindow in
-                self?.pin(app: app, window: axWindow)
-                self?.closePicker()
-            },
-            onCancel: { [weak self] in self?.closePicker() },
-            onOpenSettings: { [weak self] in
-                self?.closePicker()
-                self?.openSettingsWindow()
-            }
-        )
-        .environmentObject(themeManager)
-        popover.contentViewController = NSHostingController(rootView: contentView)
+        popover.contentSize = NSSize(width: 400, height: 480)
+        popover.contentViewController = NSHostingController(rootView: makePickerView())
 
         guard let button = statusItem?.button else { return }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -253,14 +405,7 @@ class WindowManager {
         print("Picker popover opened")
     }
 
-    // Show unpin notification
-    private func showUnpinNotification() {
-        showToast(pinned: false)
-    }
-
-    private func showPinNotification() {
-        showToast(pinned: true)
-    }
+    // MARK: - Toast
 
     private func showToast(pinned: Bool) {
         toastWindow?.close()
@@ -294,112 +439,38 @@ class WindowManager {
         print("Toast shown: \(pinned ? "pinned" : "unpinned")")
     }
 
-    // Update list of running applications
+    // MARK: - Running apps
+
     func updateRunningApps() {
         runningApps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != NSRunningApplication.current.bundleIdentifier }
-        if let currentAppName = selectedAppName, !runningApps.contains(where: { $0.localizedName == currentAppName }) {
-            selectedApp = nil
-            selectedAppName = nil
-            isPinned = false
-        pinnedWindow = nil
-            pinnedWindow = nil
-            statusText = "Select an app to begin"
-            defaults.removeObject(forKey: "lastPinnedAppBundleID")
-            stopPinTimer()
-            updateStatusBarItem()
+        let runningPIDs = Set(runningApps.map(\.processIdentifier))
+        for pin in pins where !runningPIDs.contains(pin.app.processIdentifier) {
+            unpin(pin, toast: false)
         }
         updateMenuItems()
         print("Updated running apps: \(runningApps.map { $0.localizedName ?? "Unknown" })")
     }
 
-    // Handle app selection
-    func appSelected(_ appName: String?) {
-        guard let appName = appName, let app = runningApps.first(where: { $0.localizedName == appName }) else {
-            selectedApp = nil
-            selectedAppName = nil
-            isPinned = false
-        pinnedWindow = nil
-            pinnedWindow = nil
-            statusText = "Select an app to begin"
-            defaults.removeObject(forKey: "lastPinnedAppBundleID")
-            stopPinTimer()
-            updateStatusBarItem()
-            updateMenuItems()
-            print("No app selected or invalid selection")
-            return
-        }
-        selectedApp = app
-        selectedAppName = appName
-        isPinned = false
-        pinnedWindow = nil
-        statusText = "Selected: \(appName)"
-        stopPinTimer()
-        updateStatusBarItem()
-        updateMenuItems()
-        print("Selected app: \(appName)")
-    }
-
-    // Manual toggle for pinning
-    func manualTogglePin() {
-        guard let app = selectedApp, let pid = app.processIdentifier as pid_t? else {
-            statusText = "Error: No app selected"
-            print("Manual toggle failed: No app selected")
-            updateMenuItems()
-            return
-        }
-
-        guard AXIsProcessTrusted() else {
-            statusText = "Error: Accessibility permissions required"
-            print("Manual toggle failed: Accessibility permissions not granted")
-            updateMenuItems()
-            return
-        }
-
-        let window = (isPinned ? pinnedWindow : nil) ?? getAccessibleWindow(from: AXUIElementCreateApplication(pid))
-        if let window {
-            togglePinState(for: window)
-            if isPinned {
-                showPinNotification() // Show pin notification for manual pin
-            } else {
-                showUnpinNotification() // Show unpin notification for manual unpin
-            }
-        } else {
-            statusText = "Error: Cannot access window"
-            print("Manual toggle failed: Error accessing window")
-            updateMenuItems()
+    // Standard (pinnable) windows of an app with their titles, for the picker
+    func standardWindows(for app: NSRunningApplication) -> [PinnableWindow] {
+        guard AXIsProcessTrusted() else { return [] }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return [] }
+        return windows.compactMap { window in
+            var subroleRef: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subroleRef)
+            guard (subroleRef as? String) == kAXStandardWindowSubrole as String else { return nil }
+            var windowID: CGWindowID = 0
+            _AXUIElementGetWindow(window, &windowID)
+            return PinnableWindow(element: window, windowID: windowID,
+                                  title: windowTitle(of: window) ?? (app.localizedName ?? "Untitled window"))
         }
     }
 
-    // Get accessible window (try focused window, then fall back to main or first window)
-    private func getAccessibleWindow(from axApp: AXUIElement) -> AXUIElement? {
-        // Try focused window
-        var focusedWindow: CFTypeRef?
-        let error = AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &focusedWindow)
-        if error == .success, let window = focusedWindow as! AXUIElement? {
-            return window
-        }
-        print("Failed to access focused window, error: \(error)")
+    // MARK: - Status item and menu
 
-        // Try main window
-        var mainWindow: CFTypeRef?
-        let errorMain = AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &mainWindow)
-        if errorMain == .success, let window = mainWindow as! AXUIElement? {
-            return window
-        }
-        print("Failed to access main window, error: \(errorMain)")
-
-        // Try first window from windows list
-        var windows: CFTypeRef?
-        let errorWindows = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windows)
-        if errorWindows == .success, let windowList = windows as? [AXUIElement], let firstWindow = windowList.first {
-            return firstWindow
-        }
-        print("Failed to access windows list, error: \(errorWindows)")
-
-        return nil
-    }
-
-    // Setup status bar item
     private func setupStatusBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem?.button {
@@ -419,92 +490,100 @@ class WindowManager {
         print("Status bar item setup completed, statusItem: \(String(describing: statusItem))")
     }
 
-    // Left click mirrors the shortcut (pick or unpin); right click shows the menu
+    // Left click opens the picker; right click shows the menu with per-pin unpinning
     @objc private func statusItemClicked() {
         guard let event = NSApp.currentEvent else { return }
         if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
             statusItem?.menu = statusMenu
             statusItem?.button?.performClick(nil)
             statusItem?.menu = nil // keep left clicks reaching the action
-        } else if isPinned {
-            unpinCurrentApp()
         } else {
             togglePickerPopover()
         }
     }
 
-    // Update status bar menu items
     private func updateMenuItems() {
         let menu = NSMenu()
 
-        // App selection submenu
-        let selectAppMenuItem = NSMenuItem(title: "Select Application", action: nil, keyEquivalent: "")
-        let appMenu = NSMenu()
-        let noneItem = NSMenuItem(title: "None", action: #selector(selectApp(_:)), keyEquivalent: "")
-        noneItem.target = self
-        noneItem.representedObject = nil
-        noneItem.state = selectedAppName == nil ? NSControl.StateValue.on : NSControl.StateValue.off
-        noneItem.image = NSImage(systemSymbolName: "circle", accessibilityDescription: "No Application Selected")
-        appMenu.addItem(noneItem)
-
-        for app in runningApps {
-            if let appName = app.localizedName {
-                let menuItem = NSMenuItem(title: appName, action: #selector(selectApp(_:)), keyEquivalent: "")
-                menuItem.target = self
-                menuItem.representedObject = appName
-                menuItem.state = appName == selectedAppName ? NSControl.StateValue.on : NSControl.StateValue.off
-                menuItem.image = NSImage(systemSymbolName: appName == selectedAppName ? "checkmark.circle.fill" : "circle", accessibilityDescription: "Select Application")
-                appMenu.addItem(menuItem)
+        if pins.isEmpty {
+            let none = NSMenuItem(title: "Nothing pinned", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        } else {
+            for (index, pin) in pins.enumerated() {
+                var label = "\(pin.app.localizedName ?? "App") — \(pin.title)"
+                if label.count > 44 {
+                    label = String(label.prefix(43)) + "…"
+                }
+                let item = NSMenuItem(title: "Unpin \(label)", action: #selector(unpinMenuItem(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = index
+                if let icon = pin.app.icon?.copy() as? NSImage {
+                    icon.size = NSSize(width: 16, height: 16)
+                    item.image = icon
+                }
+                menu.addItem(item)
+            }
+            if pins.count > 1 {
+                let all = NSMenuItem(title: "Unpin All", action: #selector(unpinAllMenuItem), keyEquivalent: "")
+                all.target = self
+                all.image = NSImage(systemSymbolName: "pin.slash", accessibilityDescription: "Unpin All")
+                menu.addItem(all)
             }
         }
-        selectAppMenuItem.submenu = appMenu
-        selectAppMenuItem.image = NSImage(systemSymbolName: "app", accessibilityDescription: "Select Application")
-        menu.addItem(selectAppMenuItem)
 
-        // Toggle pin
-        let togglePinItem = NSMenuItem(title: "Toggle Window Pin", action: #selector(togglePin(_:)), keyEquivalent: "p")
-        togglePinItem.target = self
-        togglePinItem.isEnabled = selectedAppName != nil
-        togglePinItem.image = NSImage(systemSymbolName: "windowpin", accessibilityDescription: "Toggle Window Pin")
-        menu.addItem(togglePinItem)
+        menu.addItem(.separator())
 
-        // Status text
-        let statusMenuItem = NSMenuItem(title: statusText, action: nil, keyEquivalent: "")
-        statusMenuItem.isEnabled = false
-        statusMenuItem.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: "Status")
-        menu.addItem(statusMenuItem)
+        let pinItem = NSMenuItem(title: "Pin a Window…", action: #selector(openPickerFromMenu), keyEquivalent: "")
+        pinItem.target = self
+        pinItem.image = NSImage(systemSymbolName: "plus.square.on.square", accessibilityDescription: "Pin a Window")
+        menu.addItem(pinItem)
 
-        // Settings
         let settingsMenuItem = NSMenuItem(title: "Preferences", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settingsMenuItem.target = self
         settingsMenuItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "Preferences")
         menu.addItem(settingsMenuItem)
 
-        // Setup guide
         let setupMenuItem = NSMenuItem(title: "Setup Guide", action: #selector(openOnboarding), keyEquivalent: "")
         setupMenuItem.target = self
         setupMenuItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "Setup Guide")
         menu.addItem(setupMenuItem)
 
-        // Separator
         menu.addItem(.separator())
 
-        // Refresh apps
-        let refreshAppsItem = NSMenuItem(title: "Refresh Applications", action: #selector(refreshApps), keyEquivalent: "r")
-        refreshAppsItem.target = self
-        refreshAppsItem.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "Refresh Applications")
-        menu.addItem(refreshAppsItem)
-
-        // Quit
-        let quitItem = NSMenuItem(title: "Quit Application", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: "Quit Application")
+        let quitItem = NSMenuItem(title: "Quit Pinnacle", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: "Quit Pinnacle")
         menu.addItem(quitItem)
 
         // Held for right-click only; assigning it to the status item permanently
         // would swallow the left-click action
         statusMenu = menu
-        print("Menu items updated")
     }
+
+    @objc private func unpinMenuItem(_ sender: NSMenuItem) {
+        guard pins.indices.contains(sender.tag) else { return }
+        unpin(pins[sender.tag])
+    }
+
+    @objc private func unpinAllMenuItem() {
+        unpinAll()
+    }
+
+    @objc private func openPickerFromMenu() {
+        showAppSelectionPopup()
+    }
+
+    private func updateStatusBarItem() {
+        if let button = statusItem?.button {
+            // No title: a square status item clips text to a stray glyph; the
+            // filled/outline icon carries the pinned state
+            button.image = NSImage(systemSymbolName: pins.isEmpty ? "square.3.layers.3d" : "square.3.layers.3d.top.filled", accessibilityDescription: "Pinnacle")
+        } else {
+            print("Cannot update status bar item: button is nil")
+        }
+    }
+
+    // MARK: - Onboarding and settings
 
     // Setup is incomplete on first run or when a required permission is
     // missing (e.g. revoked, or the binary changed)
@@ -594,7 +673,7 @@ class WindowManager {
 
         // Branded chromeless card, same treatment as onboarding
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 700),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -608,12 +687,10 @@ class WindowManager {
         window.isReleasedWhenClosed = false
         window.backgroundColor = .clear
 
-        // Set up SwiftUI content
         let contentView = SettingsView()
             .environmentObject(themeManager) // Pass ThemeManager
         window.contentView = NSHostingView(rootView: contentView)
 
-        // Show window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow = window
@@ -621,174 +698,35 @@ class WindowManager {
         print("Settings window opened")
     }
 
-    // Handle app selection from menu
-    @objc private func selectApp(_ sender: NSMenuItem) {
-        let appName = sender.representedObject as? String
-        appSelected(appName)
-    }
+    // MARK: - Window helpers
 
-    // Handle toggle pin from menu
-    @objc private func togglePin(_ sender: NSMenuItem) {
-        manualTogglePin()
-    }
-
-    // Refresh app list
-    @objc private func refreshApps() {
-        updateRunningApps()
-    }
-
-    // Update status bar
-    private func updateStatusBarItem() {
-        if let button = statusItem?.button {
-            // No title: a square status item clips text to a stray glyph; the
-            // filled/outline icon carries the pinned state
-            button.image = NSImage(systemSymbolName: isPinned ? "square.3.layers.3d.top.filled" : "square.3.layers.3d", accessibilityDescription: "Pinnacle")
-        } else {
-            print("Cannot update status bar item: button is nil")
+    // Get accessible window (try focused window, then fall back to main or first window)
+    private func getAccessibleWindow(from axApp: AXUIElement) -> AXUIElement? {
+        // Try focused window
+        var focusedWindow: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &focusedWindow)
+        if error == .success, let window = focusedWindow as! AXUIElement? {
+            return window
         }
-    }
+        print("Failed to access focused window, error: \(error)")
 
-    // Start pin timer to enforce pinned state
-    private func startPinTimer() {
-        stopPinTimer()
-        pinTimer = Timer.scheduledTimer(withTimeInterval: pinCheckInterval, repeats: true) { [weak self] _ in
-            guard let self = self, self.isPinned, let app = self.selectedApp, let pid = app.processIdentifier as pid_t? else { return }
-            // Enforce the window the user chose, not whatever the app focuses later
-            guard let currentWindow = self.pinnedWindow ?? self.getAccessibleWindow(from: AXUIElementCreateApplication(pid)) else {
-                self.statusText = "Error: Cannot access window"
-                print("Pin timer: Cannot access window")
-                self.updateMenuItems()
-                return
-            }
-            // Raise without activating so keyboard focus stays where the user is working (issue #3)
-            if self.isWindowObscured(currentWindow, ownerPID: pid) {
-                self.raiseWindow(currentWindow)
-                // macOS 26 accepts the raise but does nothing: still obscured
-                // next tick. After a few of those, switch to mirroring for good.
-                self.ineffectiveRaises += 1
-                if self.ineffectiveRaises >= 3 {
-                    self.defaults.set(true, forKey: "raiseIneffective")
-                    self.startOverlayFallback(for: currentWindow, ownerPID: pid)
-                }
-            } else {
-                self.ineffectiveRaises = 0
-            }
+        // Try main window
+        var mainWindow: CFTypeRef?
+        let errorMain = AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &mainWindow)
+        if errorMain == .success, let window = mainWindow as! AXUIElement? {
+            return window
         }
-    }
+        print("Failed to access main window, error: \(errorMain)")
 
-    // Stop pin timer
-    private func stopPinTimer() {
-        pinTimer?.invalidate()
-        pinTimer = nil
-    }
-
-    // Toggle pinning state
-    private func togglePinState(for window: AXUIElement) {
-        if !isPinned {
-            // Pin
-            raiseWindow(window)
-            isPinned = true
-            pinnedWindow = window
-            statusText = "Status: Pinned"
-            // Activate once so the pinned window comes forward; the pin timer never activates again
-            selectedApp?.activate(options: [.activateAllWindows])
-            if let bundleID = selectedApp?.bundleIdentifier {
-                defaults.set(bundleID, forKey: "lastPinnedAppBundleID")
-                print("Saved pinned app bundle ID: \(bundleID)")
-            }
-            // Mirror immediately wherever raising is known dead: macOS 26 always
-            // ignores it, and raiseIneffective records it proven on this system
-            if Permissions.screenRecordingRequired || defaults.bool(forKey: "raiseIneffective"),
-               let pid = selectedApp?.processIdentifier {
-                startOverlayFallback(for: window, ownerPID: pid)
-            }
-            if pinOverlay == nil {
-                startPinTimer()
-            }
-        } else {
-            // Unpin
-            isPinned = false
-        pinnedWindow = nil
-            pinnedWindow = nil
-            pinnedWindow = nil
-            statusText = "Status: Unpinned"
-            defaults.removeObject(forKey: "lastPinnedAppBundleID")
-            stopPinTimer()
-            pinOverlay?.stop()
-            pinOverlay = nil
-            ineffectiveRaises = 0
+        // Try first window from windows list
+        var windows: CFTypeRef?
+        let errorWindows = AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windows)
+        if errorWindows == .success, let windowList = windows as? [AXUIElement], let firstWindow = windowList.first {
+            return firstWindow
         }
-        updateStatusBarItem()
-        updateMenuItems()
-    }
+        print("Failed to access windows list, error: \(errorWindows)")
 
-    // Last resort when raising has no effect (macOS 26): mirror the pinned
-    // window in a floating overlay we own. Needs Screen Recording permission.
-    private func startOverlayFallback(for window: AXUIElement, ownerPID: pid_t) {
-        guard pinOverlay == nil else { return }
-
-        // Ghost pins draw a name chip (no Screen Recording, no capture pill);
-        // snapshot pins show a one-shot still (capture for an instant only)
-        let styleKey = defaults.string(forKey: "pinStyle")
-            ?? (defaults.bool(forKey: "ghostPinMode") ? "ghost" : "mirror")
-        let ghost = styleKey == "ghost"
-
-        if !ghost {
-            guard CGPreflightScreenCaptureAccess() else {
-                if !requestedScreenCapture {
-                    requestedScreenCapture = true
-                    print("Overlay fallback: screen recording needed, showing setup guide")
-                    statusText = "Grant Screen Recording in the setup guide"
-                    showOnboarding()
-                    updateMenuItems()
-                }
-                return
-            }
-        }
-
-        var windowID: CGWindowID = 0
-        guard _AXUIElementGetWindow(window, &windowID) == .success, windowID != 0,
-              let frame = windowFrame(of: window) else {
-            statusText = "Error: Cannot mirror this window"
-            print("Overlay fallback failed: no window ID")
-            updateMenuItems()
-            return
-        }
-
-        let overlay = PinOverlay()
-        overlay.onActivateTarget = { [weak self] in
-            guard let self, let app = self.selectedApp else { return }
-            app.activate(options: [])
-            // The real window is coming forward; no reason to keep capturing
-            self.pinOverlay?.hide(keepWarm: false)
-        }
-        overlay.onTargetGone = { [weak self] in
-            guard let self, self.isPinned else { return }
-            print("Overlay fallback: target window gone, unpinning")
-            self.pinOverlay?.stop()
-            self.pinOverlay = nil
-            self.isPinned = false
-            self.pinnedWindow = nil
-            self.statusText = "Pinned window closed"
-            self.defaults.removeObject(forKey: "lastPinnedAppBundleID")
-            self.stopPinTimer()
-            self.updateStatusBarItem()
-            self.updateMenuItems()
-        }
-        var style: PinOverlay.Style = .mirror
-        if ghost {
-            style = .ghost
-        } else if styleKey == "snapshot", #available(macOS 14.0, *) {
-            style = .snapshot
-        }
-        overlay.start(windowID: windowID, ownerPID: ownerPID, frame: frame,
-                      style: style, appName: selectedApp?.localizedName, appIcon: selectedApp?.icon)
-        pinOverlay = overlay
-        stopPinTimer() // the overlay tracks and shows itself; nothing left to enforce
-        statusText = "Status: Pinned (\(styleKey))"
-        print("Overlay fallback engaged for window \(windowID), style: \(styleKey)")
-        updateStatusBarItem()
-        updateMenuItems()
+        return nil
     }
 
     // Raise a window above others without giving it keyboard focus
@@ -797,8 +735,6 @@ class WindowManager {
         let raiseError = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         if raiseError != .success {
             print("Failed to raise window, error: \(raiseError)")
-            statusText = "Warning: Unable to bring window to front via Accessibility API"
-            updateMenuItems()
         }
         return raiseError == .success
     }
@@ -854,35 +790,28 @@ class WindowManager {
         return false
     }
 
-    // Setup observer for app termination
+    // MARK: - Lifecycle
+
     private func setupAppTerminationObserver() {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            guard let self = self,
-                  let terminatedApp = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  terminatedApp.processIdentifier == self.selectedApp?.processIdentifier else { return }
-            self.selectedApp = nil
-            self.selectedAppName = nil
-            self.isPinned = false
-            self.pinnedWindow = nil
-            self.statusText = "Selected app terminated."
-            self.defaults.removeObject(forKey: "lastPinnedAppBundleID")
-            self.stopPinTimer()
-            self.pinOverlay?.stop()
-            self.pinOverlay = nil
-            self.ineffectiveRaises = 0
-            self.updateStatusBarItem()
-            self.updateMenuItems()
+            guard let self,
+                  let terminatedApp = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            for pin in self.pins.reversed() where pin.app.processIdentifier == terminatedApp.processIdentifier {
+                self.unpin(pin, toast: false)
+            }
             print("App terminated: \(terminatedApp.localizedName ?? "Unknown")")
         }
     }
 
     deinit {
         stopPinTimer()
-        pinOverlay?.stop()
+        for pin in pins {
+            pin.overlay?.stop()
+        }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         settingsWindow?.close()
         appSelectionWindow?.close()
@@ -900,6 +829,7 @@ struct PinnableWindow {
 
 struct AppSelectionView: View {
     let apps: [NSRunningApplication]
+    let pinnedIDs: Set<CGWindowID>
     let windowsFor: (NSRunningApplication) -> [PinnableWindow]
     let onPick: (NSRunningApplication, AXUIElement?) -> Void
     let onCancel: () -> Void
@@ -908,7 +838,9 @@ struct AppSelectionView: View {
     @State private var expandedApp: NSRunningApplication?
     @State private var appWindows: [PinnableWindow] = []
     @State private var windowCounts: [pid_t: Int] = [:]
+    @State private var pinnedApps: Set<pid_t> = []
     @State private var windowPreviews: [CGWindowID: NSImage] = [:]
+    @State private var dismissing = false
     @State private var selectedIndex: Int = 0
     @State private var hoveredApp: String?
     @State private var isAppearing = false
@@ -918,12 +850,16 @@ struct AppSelectionView: View {
     @FocusState private var isSearchFocused: Bool
     
     private var filteredApps: [NSRunningApplication] {
-        if searchText.isEmpty {
-            return apps
+        // Hide apps that have no pinnable window (running but all windows closed)
+        var visible = windowCounts.isEmpty
+            ? apps
+            : apps.filter { (windowCounts[$0.processIdentifier] ?? 1) > 0 }
+        if !searchText.isEmpty {
+            visible = visible.filter { $0.localizedName?.localizedCaseInsensitiveContains(searchText) ?? false }
         }
-        return apps.filter { app in
-            app.localizedName?.localizedCaseInsensitiveContains(searchText) ?? false
-        }
+        // Pinned apps lead, so shortcut-then-Return reaches them fastest
+        return visible.filter { pinnedApps.contains($0.processIdentifier) }
+            + visible.filter { !pinnedApps.contains($0.processIdentifier) }
     }
     
     private var gridColumns: [GridItem] {
@@ -974,7 +910,7 @@ struct AppSelectionView: View {
             }
             .padding(20)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: 400, height: 480)
         .opacity(isAppearing ? 1.0 : 0.0)
         .scaleEffect(isAppearing ? 1.0 : 0.95)
         .onAppear {
@@ -985,12 +921,19 @@ struct AppSelectionView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 isSearchFocused = true
             }
-            // One AX round-trip per app to badge multi-window apps
+            // One AX round-trip per app: window counts for badges, zero-window
+            // filtering, and which apps hold a pin
             var counts: [pid_t: Int] = [:]
+            var pinned: Set<pid_t> = []
             for app in apps {
-                counts[app.processIdentifier] = windowsFor(app).count
+                let windows = windowsFor(app)
+                counts[app.processIdentifier] = windows.count
+                if windows.contains(where: { pinnedIDs.contains($0.windowID) }) {
+                    pinned.insert(app.processIdentifier)
+                }
             }
             windowCounts = counts
+            pinnedApps = pinned
             // Install a single key monitor for the popup's lifetime. Local monitors are
             // app-wide, so only handle unmodified keys aimed at this window, and leave
             // IME composition (marked text) alone.
@@ -1014,9 +957,20 @@ struct AppSelectionView: View {
         .onChange(of: searchText) { _ in
             selectedIndex = 0
         }
-        .preferredColorScheme(themeManager.themeMode.colorScheme)
+        .preferredColorScheme(.dark)
     }
-    
+
+    private func dismiss() {
+        guard !dismissing else { return }
+        dismissing = true
+        withAnimation(.easeOut(duration: 0.15)) {
+            isAppearing = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.17) {
+            onCancel()
+        }
+    }
+
     // MARK: - Header View
     private var headerView: some View {
         VStack(spacing: 12) {
@@ -1125,35 +1079,45 @@ struct AppSelectionView: View {
     
     // MARK: - App Grid View
     private var appGridView: some View {
-        ScrollView {
-            LazyVGrid(columns: gridColumns, spacing: 10) {
-                ForEach(Array(filteredApps.enumerated()), id: \.element.processIdentifier) { index, app in
-                    if let appName = app.localizedName {
-                        AppItemView(
-                            app: app,
-                            appName: appName,
-                            windowCount: windowCounts[app.processIdentifier] ?? 0,
-                            isSelected: index == selectedIndex,
-                            isHovered: hoveredApp == appName,
-                            themeManager: themeManager,
-                            onTap: {
-                                selectedIndex = index
-                                choose(app)
-                            },
-                            onHover: { isHovered in
-                                hoveredApp = isHovered ? appName : nil
-                                if isHovered {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: gridColumns, spacing: 10) {
+                    ForEach(Array(filteredApps.enumerated()), id: \.element.processIdentifier) { index, app in
+                        if let appName = app.localizedName {
+                            AppItemView(
+                                app: app,
+                                appName: appName,
+                                windowCount: windowCounts[app.processIdentifier] ?? 0,
+                                isPinnedApp: pinnedApps.contains(app.processIdentifier),
+                                isSelected: index == selectedIndex,
+                                isHovered: hoveredApp == appName,
+                                themeManager: themeManager,
+                                onTap: {
                                     selectedIndex = index
+                                    choose(app)
+                                },
+                                onHover: { isHovered in
+                                    hoveredApp = isHovered ? appName : nil
+                                    if isHovered {
+                                        selectedIndex = index
+                                    }
                                 }
-                            }
-                        )
+                            )
+                            .id(index)
+                        }
                     }
                 }
+                .padding(.vertical, 12)
+                .padding(.horizontal, 2)
             }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 2)
+            .scrollIndicators(.never)
+            .onChange(of: selectedIndex) { index in
+                guard expandedApp == nil else { return }
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    proxy.scrollTo(index)
+                }
+            }
         }
-        .scrollIndicators(.never)
     }
     
     // MARK: - Footer View
@@ -1174,16 +1138,36 @@ struct AppSelectionView: View {
     // MARK: - Helper Methods
     private func handleKeyPress(keyCode: UInt16) -> Bool {
         let itemCount = expandedApp != nil ? appWindows.count : filteredApps.count
+        // In the grid, vertical arrows move by a full row
+        let rowStride = expandedApp != nil ? 1 : max(1, gridColumns.count)
         switch keyCode {
         case 126: // Up arrow
             withAnimation(.easeInOut(duration: 0.15)) {
-                selectedIndex = max(0, selectedIndex - 1)
+                selectedIndex = max(0, selectedIndex - rowStride)
             }
             return true
 
         case 125: // Down arrow
             withAnimation(.easeInOut(duration: 0.15)) {
-                selectedIndex = min(max(itemCount - 1, 0), selectedIndex + 1)
+                selectedIndex = min(max(itemCount - 1, 0), selectedIndex + rowStride)
+            }
+            return true
+
+        case 123: // Left arrow
+            if expandedApp != nil {
+                collapseWindowList()
+            } else {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    selectedIndex = max(0, selectedIndex - 1)
+                }
+            }
+            return true
+
+        case 124: // Right arrow
+            if expandedApp == nil {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    selectedIndex = min(max(itemCount - 1, 0), selectedIndex + 1)
+                }
             }
             return true
 
@@ -1195,7 +1179,7 @@ struct AppSelectionView: View {
             if expandedApp != nil {
                 collapseWindowList()
             } else {
-                onCancel()
+                dismiss()
             }
             return true
 
@@ -1254,7 +1238,7 @@ struct AppSelectionView: View {
                 guard let scWindow = content.windows.first(where: { $0.windowID == id }),
                       scWindow.frame.width > 0 else { continue }
                 let config = SCStreamConfiguration()
-                let width = min(480, scWindow.frame.width)
+                let width = min(720, scWindow.frame.width)
                 config.width = Int(width)
                 config.height = Int(scWindow.frame.height * (width / scWindow.frame.width))
                 config.showsCursor = false
@@ -1308,62 +1292,78 @@ struct AppSelectionView: View {
                     .background(Capsule().fill(themeManager.accentColor.opacity(0.13)))
             }
 
-            ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(Array(appWindows.enumerated()), id: \.offset) { index, window in
-                        Button(action: { onPick(app, window.element) }) {
-                            HStack(spacing: 11) {
-                                Group {
-                                    if let preview = windowPreviews[window.windowID] {
-                                        Image(nsImage: preview)
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fill)
-                                    } else {
-                                        ZStack {
-                                            Color.white.opacity(0.05)
-                                            Image(systemName: "macwindow")
-                                                .font(.system(size: 16, weight: .medium))
-                                                .foregroundColor(themeManager.accentColor.opacity(0.6))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 10) {
+                        ForEach(Array(appWindows.enumerated()), id: \.offset) { index, window in
+                            Button(action: { onPick(app, window.element) }) {
+                                VStack(spacing: 9) {
+                                    Group {
+                                        if let preview = windowPreviews[window.windowID] {
+                                            Image(nsImage: preview)
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fill)
+                                        } else {
+                                            ZStack {
+                                                Color.white.opacity(0.05)
+                                                Image(systemName: "macwindow")
+                                                    .font(.system(size: 26, weight: .medium))
+                                                    .foregroundColor(themeManager.accentColor.opacity(0.55))
+                                            }
                                         }
                                     }
-                                }
-                                .frame(width: 94, height: 58)
-                                .clipShape(RoundedRectangle(cornerRadius: 7))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 7)
-                                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                                )
-
-                                Text(window.title)
-                                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                                    .foregroundColor(.primary)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Image(systemName: "arrow.up.right.square")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary.opacity(index == selectedIndex ? 1 : 0))
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(index == selectedIndex ? themeManager.accentColor.opacity(0.14) : Color.white.opacity(0.035))
+                                    .frame(width: 318, height: 192)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .strokeBorder(index == selectedIndex ? themeManager.accentColor.opacity(0.85) : .clear, lineWidth: 1.5)
+                                        RoundedRectangle(cornerRadius: 9)
+                                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
                                     )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { hovering in
-                            if hovering { selectedIndex = index }
+
+                                    HStack(spacing: 8) {
+                                        Text(window.title)
+                                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                                            .foregroundColor(.primary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer()
+                                        if pinnedIDs.contains(window.windowID) {
+                                            Text("Pinned")
+                                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                                .foregroundColor(Color(hex: "#0B241E") ?? .black)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2.5)
+                                                .background(Capsule().fill(themeManager.accentColor))
+                                        }
+                                    }
+                                    .padding(.horizontal, 2)
+                                }
+                                .padding(10)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(index == selectedIndex ? themeManager.accentColor.opacity(0.12) : Color.white.opacity(0.03))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .strokeBorder(index == selectedIndex ? themeManager.accentColor.opacity(0.85) : .clear, lineWidth: 1.5)
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .id(index)
+                            .onHover { hovering in
+                                if hovering { selectedIndex = index }
+                            }
                         }
                     }
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 2)
                 }
-                .padding(.vertical, 10)
-                .padding(.horizontal, 2)
+                .scrollIndicators(.never)
+                .onChange(of: selectedIndex) { index in
+                    guard expandedApp != nil else { return }
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        proxy.scrollTo(index)
+                    }
+                }
             }
             .scrollIndicators(.never)
         }
@@ -1379,6 +1379,7 @@ struct AppItemView: View {
     let app: NSRunningApplication
     let appName: String
     let windowCount: Int
+    let isPinnedApp: Bool
     let isSelected: Bool
     let isHovered: Bool
     let themeManager: ThemeManager
@@ -1411,6 +1412,16 @@ struct AppItemView: View {
                             .padding(.vertical, 1.5)
                             .background(Capsule().fill(themeManager.accentColor))
                             .offset(x: 8, y: -5)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if isPinnedApp {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(Color(hex: "#0B241E") ?? .black)
+                            .padding(4)
+                            .background(Circle().fill(themeManager.accentColor))
+                            .offset(x: -8, y: -5)
                     }
                 }
 

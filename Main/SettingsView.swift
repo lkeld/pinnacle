@@ -5,8 +5,6 @@ import LaunchAtLogin
 struct SettingsView: View {
     @AppStorage("isAppPersistenceEnabled") private var isAppPersistenceEnabled: Bool = false
     @AppStorage("pinStyle") private var pinStyle: String = "mirror"
-    @StateObject private var themeManager = ThemeManager.shared
-
     private let mint = Color(hex: "#58E5AF") ?? .green
 
     var body: some View {
@@ -25,12 +23,11 @@ struct SettingsView: View {
                     shortcutCard
                     startupCard
                     behaviorCard
-                    appearanceCard
                 }
                 .padding(24)
             }
         }
-        .frame(width: 540, height: 700)
+        .frame(width: 540, height: 620)
         .preferredColorScheme(.dark)
     }
 
@@ -122,10 +119,10 @@ struct SettingsView: View {
         card(icon: "command", title: "Keyboard Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Pin or unpin")
+                    Text("Open the picker")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundColor(.white)
-                    Text("Opens the picker, or unpins the pinned window")
+                    Text("Pick windows to pin or unpin from anywhere")
                         .font(.system(size: 11.5))
                         .foregroundColor(.white.opacity(0.5))
                 }
@@ -175,78 +172,6 @@ struct SettingsView: View {
                     .tint(mint)
             }
         }
-    }
-
-    // MARK: - Appearance
-    private var appearanceCard: some View {
-        card(icon: "paintbrush", title: "Appearance") {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 8) {
-                    ForEach(ThemeMode.allCases, id: \.rawValue) { mode in
-                        themeButton(mode: mode)
-                    }
-                    Spacer()
-                }
-
-                Divider().background(Color.white.opacity(0.08))
-
-                Text("Accent")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white.opacity(0.5))
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.fixed(32), spacing: 10), count: 8),
-                    spacing: 10
-                ) {
-                    ForEach(Colors.accentColors, id: \.hex) { color in
-                        colorButton(color: color)
-                    }
-                }
-            }
-        }
-    }
-
-    private func themeButton(mode: ThemeMode) -> some View {
-        let selected = themeManager.selectedThemeMode == mode
-        return Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                themeManager.selectedThemeMode = mode
-            }
-        }) {
-            HStack(spacing: 5) {
-                Image(systemName: themeIcon(for: mode))
-                    .font(.system(size: 11, weight: .medium))
-                Text(mode.rawValue)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-            }
-            .foregroundColor(selected ? Color(hex: "#0B241E")! : .white.opacity(0.7))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(
-                Capsule().fill(selected ? mint : Color.white.opacity(0.06))
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(mode.rawValue) theme")
-    }
-
-    private func colorButton(color: (name: String, hex: String)) -> some View {
-        let selected = themeManager.selectedAccentColorHex == color.hex
-        return Button(action: {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                themeManager.setAccentColor(hex: color.hex)
-            }
-        }) {
-            Circle()
-                .fill(Color(hex: color.hex) ?? .blue)
-                .frame(width: 24, height: 24)
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white, lineWidth: selected ? 2 : 0)
-                )
-                .scaleEffect(selected ? 1.12 : 1)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Select \(color.name)")
     }
 
     // MARK: - Card chrome
