@@ -65,18 +65,31 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         startStreamIfNeeded()
     }
 
-    func hide() {
-        guard let window = overlayWindow, window.isVisible else { return }
+    func hide(keepWarm: Bool = true) {
+        guard let window = overlayWindow, window.isVisible else {
+            if !keepWarm {
+                delayedStop?.cancel()
+                delayedStop = nil
+                stopStream()
+            }
+            return
+        }
         window.orderOut(nil)
-        // Keep the stream warm briefly: rapid click-in/click-out would
-        // otherwise pay the capture restart latency as a visible flicker
         delayedStop?.cancel()
+        guard keepWarm else {
+            delayedStop = nil
+            stopStream()
+            return
+        }
+        // Keep the stream warm briefly: rapid click-in/click-out would
+        // otherwise pay the capture restart latency as a visible flicker.
+        // Short, because a running stream keeps the system capture pill up.
         let item = DispatchWorkItem { [weak self] in
             self?.stopStream()
             self?.delayedStop = nil
         }
         delayedStop = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: item)
     }
 
     private var streamActive = false
@@ -258,7 +271,10 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
         for entry in list {
             if let number = entry[kCGWindowNumber as String] as? Int, CGWindowID(number) == targetWindowID {
-                hide() // target on top: the real window is visible
+                // Target is visible. If its app is frontmost the user clicked
+                // into it: kill capture right away so the system pill clears.
+                let targetFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == targetOwnerPID
+                hide(keepWarm: !targetFrontmost)
                 return
             }
             guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
@@ -271,7 +287,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
                 return
             }
         }
-        hide() // target not on screen (minimized or another Space)
+        hide(keepWarm: false) // target not on screen (minimized or another Space)
     }
 
     // CGWindow coordinates are top-left relative to the primary display;

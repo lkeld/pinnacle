@@ -733,7 +733,8 @@ class WindowManager {
         overlay.onActivateTarget = { [weak self] in
             guard let self, let app = self.selectedApp else { return }
             app.activate(options: [])
-            self.pinOverlay?.hide()
+            // The real window is coming forward; no reason to keep capturing
+            self.pinOverlay?.hide(keepWarm: false)
         }
         overlay.onTargetGone = { [weak self] in
             guard let self, self.isPinned else { return }
