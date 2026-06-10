@@ -40,8 +40,10 @@ final class OnboardingModel: ObservableObject {
     private var advanceScheduled = false
 
     init() {
-        if defaults.bool(forKey: "hasCompletedOnboarding") {
-            step = Self.firstIncompleteStep() ?? .welcome
+        // Genuine first run starts at the welcome screen; a relaunch mid-setup
+        // (e.g. after granting Screen Recording) resumes at whatever's left
+        if defaults.bool(forKey: "hasSeenWelcome") || defaults.bool(forKey: "hasCompletedOnboarding") {
+            step = Self.firstIncompleteStep() ?? .finish
         } else {
             step = .welcome
         }
@@ -87,6 +89,9 @@ final class OnboardingModel: ObservableObject {
     // Skip permission steps that are already granted (e.g. carried over from a
     // previous install) so nobody lands on a step with nothing left to do
     func advance() {
+        if step == .welcome {
+            defaults.set(true, forKey: "hasSeenWelcome")
+        }
         guard let index = steps.firstIndex(of: step) else { return }
         var next = index + 1
         while next < steps.count {
@@ -216,7 +221,7 @@ struct OnboardingView: View {
                 onGrant: { model.requestScreenRecording() },
                 onManual: { model.openSettings(pane: "Privacy_ScreenCapture") },
                 onContinue: { model.advance() },
-                footer: "Granted it but still waiting? Relaunch Pinnacle",
+                footer: "Already granted it? macOS only applies this at launch — Relaunch Pinnacle",
                 onFooter: { model.relaunch() }
             )
             .toolbarSkip("Skip for now") { model.skipScreenRecording() }
