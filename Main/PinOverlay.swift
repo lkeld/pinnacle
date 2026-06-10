@@ -23,6 +23,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     private var appName: String?
     private var appIcon: NSImage?
 
+    private var stoppedOverlay = false
     private var overlayWindow: NSWindow?
     private var contentLayer: CALayer?
     private var placeholderLayer: CALayer?
@@ -56,6 +57,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     }
 
     func stop() {
+        stoppedOverlay = true
         positionTimer?.invalidate()
         positionTimer = nil
         if let activationObserver {
@@ -303,6 +305,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], targetWindowID) as? [[String: Any]])?.first,
               let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
               let frame = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else {
+            guard !stoppedOverlay else { return }
             // Window no longer exists; closed windows are gone for good
             print("PinOverlay: target window disappeared")
             onTargetGone?()
@@ -383,7 +386,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.streamActive else { return } // our own stop, not a failure
+            guard let self, self.streamActive, !self.stoppedOverlay else { return } // our own stop, not a failure
             print("PinOverlay: stream stopped: \(error)")
             self.onTargetGone?()
         }

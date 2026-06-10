@@ -17,6 +17,7 @@ final class Pin {
     let windowID: CGWindowID
     let title: String
     var overlay: PinOverlay?
+    var ineffectiveRaises = 0
 
     init(app: NSRunningApplication, window: AXUIElement, windowID: CGWindowID, title: String) {
         self.app = app
@@ -102,7 +103,7 @@ class WindowManager {
         // apps like Chrome that is often not the one being pinned
         raiseWithinApp(target)
 
-        if defaults.string(forKey: "lastPinnedAppBundleID") == nil, let bundleID = app.bundleIdentifier {
+        if let bundleID = app.bundleIdentifier {
             defaults.set(bundleID, forKey: "lastPinnedAppBundleID")
         }
 
@@ -129,6 +130,9 @@ class WindowManager {
         if pins.isEmpty {
             stopPinTimer()
             defaults.removeObject(forKey: "lastPinnedAppBundleID")
+        } else if let bundleID = pins.last?.app.bundleIdentifier {
+            // Keep the restore key pointing at a window that is still pinned
+            defaults.set(bundleID, forKey: "lastPinnedAppBundleID")
         }
         statusText = pinSummary
         if toast {
@@ -152,8 +156,10 @@ class WindowManager {
         var windowID: CGWindowID = 0
         _AXUIElementGetWindow(window, &windowID)
         if windowID != 0 { return windowID }
+        // No onScreenOnly here: the purpose is ID discovery, and the window
+        // may be minimized or on another Space at pin time
         guard let frame = windowFrame(of: window),
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+              let list = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return 0
         }
         for entry in list {
@@ -215,23 +221,19 @@ class WindowManager {
                 return
             }
             // Raise without activating so keyboard focus stays where the user is working (issue #3)
-            var raisedAny = false
-            for pin in raisePins where self.isWindowObscured(pin.window, ownerPID: pin.app.processIdentifier) {
-                self.raiseWindow(pin.window)
-                raisedAny = true
-            }
             // macOS 26 accepts the raise but does nothing: still obscured next
-            // tick. After a few of those, switch to mirroring for good.
-            if raisedAny {
-                self.ineffectiveRaises += 1
-                if self.ineffectiveRaises >= 3 {
-                    self.defaults.set(true, forKey: "raiseIneffective")
-                    for pin in raisePins {
+            // tick. After a few of those, switch that pin to mirroring for good.
+            for pin in raisePins {
+                if self.isWindowObscured(pin.window, ownerPID: pin.app.processIdentifier) {
+                    self.raiseWindow(pin.window)
+                    pin.ineffectiveRaises += 1
+                    if pin.ineffectiveRaises >= 3 {
+                        self.defaults.set(true, forKey: "raiseIneffective")
                         self.startOverlay(for: pin)
                     }
+                } else {
+                    pin.ineffectiveRaises = 0
                 }
-            } else {
-                self.ineffectiveRaises = 0
             }
         }
     }
@@ -510,14 +512,16 @@ class WindowManager {
             none.isEnabled = false
             menu.addItem(none)
         } else {
-            for (index, pin) in pins.enumerated() {
+            for pin in pins {
                 var label = "\(pin.app.localizedName ?? "App") — \(pin.title)"
                 if label.count > 44 {
                     label = String(label.prefix(43)) + "…"
                 }
                 let item = NSMenuItem(title: "Unpin \(label)", action: #selector(unpinMenuItem(_:)), keyEquivalent: "")
                 item.target = self
-                item.tag = index
+                // Reference the pin itself: positional tags go stale when pins
+                // change between menu build and click
+                item.representedObject = pin
                 if let icon = pin.app.icon?.copy() as? NSImage {
                     icon.size = NSSize(width: 16, height: 16)
                     item.image = icon
@@ -561,8 +565,8 @@ class WindowManager {
     }
 
     @objc private func unpinMenuItem(_ sender: NSMenuItem) {
-        guard pins.indices.contains(sender.tag) else { return }
-        unpin(pins[sender.tag])
+        guard let pin = sender.representedObject as? Pin, pins.contains(where: { $0 === pin }) else { return }
+        unpin(pin)
     }
 
     @objc private func unpinAllMenuItem() {
@@ -811,6 +815,12 @@ class WindowManager {
         stopPinTimer()
         for pin in pins {
             pin.overlay?.stop()
+        }
+        if let observer = onboardingCloseObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = pickerResignObserver {
+            NotificationCenter.default.removeObserver(observer)
         }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         settingsWindow?.close()
