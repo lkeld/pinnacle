@@ -10,7 +10,7 @@ enum ThemeMode: String, CaseIterable {
 // Struct for accent color definitions
 struct Colors {
     static let accentColors: [(name: String, hex: String)] = [
-        ("Pinnacle Green", "#2DBE74"),
+        ("Pinnacle Mint", "#30C893"),
         ("Aurora Blue", "#3B82F6"),
         ("Emerald Glow", "#10B981"),
         ("Crimson Flame", "#EF4444"),
