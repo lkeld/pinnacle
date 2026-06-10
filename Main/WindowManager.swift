@@ -29,6 +29,7 @@ class WindowManager {
     private let defaults = UserDefaults.standard
     private let themeManager = ThemeManager.shared
     private var pinOverlay: PinOverlay?
+    private var pinnedWindow: AXUIElement?
     private var ineffectiveRaises = 0
     private var requestedScreenCapture = false
 
@@ -102,8 +103,8 @@ class WindowManager {
 
     private func unpinCurrentApp() {
         guard let app = selectedApp, AXIsProcessTrusted() else { return }
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        if let window = getAccessibleWindow(from: axApp) {
+        let window = pinnedWindow ?? getAccessibleWindow(from: AXUIElementCreateApplication(app.processIdentifier))
+        if let window {
             togglePinState(for: window)
             showUnpinNotification()
         } else {
@@ -112,25 +113,43 @@ class WindowManager {
         }
     }
 
-    // Shared by the shortcut popup and the menu bar popover
-    private func pinApp(named appName: String?) {
-        appSelected(appName)
-        guard let appName = appName, let app = runningApps.first(where: { $0.localizedName == appName }) else { return }
+    // Standard (pinnable) windows of an app with their titles, for the picker
+    func standardWindows(for app: NSRunningApplication) -> [PinnableWindow] {
+        guard AXIsProcessTrusted() else { return [] }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return [] }
+        return windows.compactMap { window in
+            var subroleRef: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subroleRef)
+            guard (subroleRef as? String) == kAXStandardWindowSubrole as String else { return nil }
+            var titleRef: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)
+            let title = (titleRef as? String) ?? ""
+            return PinnableWindow(element: window, title: title.isEmpty ? (app.localizedName ?? "Untitled window") : title)
+        }
+    }
+
+    // Shared by the shortcut popup and the menu bar popover; window nil means
+    // pin the app's frontmost window
+    private func pin(app: NSRunningApplication, window: AXUIElement?) {
+        appSelected(app.localizedName)
         selectedApp = app
-        if AXIsProcessTrusted() {
-            let axApp = AXUIElementCreateApplication(app.processIdentifier)
-            if let window = getAccessibleWindow(from: axApp) {
-                togglePinState(for: window)
-                showPinNotification()
-            } else {
-                statusText = "Error: Cannot access window"
-                print("Pin failed: Error accessing window")
-            }
-        } else {
+        guard AXIsProcessTrusted() else {
             statusText = "Error: Accessibility permissions required"
             print("Pin failed: Accessibility permissions not granted")
             // A pin that silently does nothing reads as a broken app
             showOnboarding()
+            return
+        }
+        let target = window ?? getAccessibleWindow(from: AXUIElementCreateApplication(app.processIdentifier))
+        if let target {
+            togglePinState(for: target)
+            showPinNotification()
+        } else {
+            statusText = "Error: Cannot access window"
+            print("Pin failed: Error accessing window")
         }
     }
 
@@ -170,10 +189,12 @@ class WindowManager {
 
         let contentView = AppSelectionView(
             apps: runningApps,
-            onSelect: { [weak self] appName in
-                self?.pinApp(named: appName)
+            windowsFor: { [weak self] app in self?.standardWindows(for: app) ?? [] },
+            onPick: { [weak self] app, axWindow in
+                self?.pin(app: app, window: axWindow)
                 self?.closePicker()
-            }
+            },
+            onCancel: { [weak self] in self?.closePicker() }
         )
         .environmentObject(themeManager) // Pass ThemeManager to the view
 
@@ -198,10 +219,12 @@ class WindowManager {
         popover.contentSize = NSSize(width: 400, height: 440)
         let contentView = AppSelectionView(
             apps: runningApps,
-            onSelect: { [weak self] appName in
-                self?.pinApp(named: appName)
+            windowsFor: { [weak self] app in self?.standardWindows(for: app) ?? [] },
+            onPick: { [weak self] app, axWindow in
+                self?.pin(app: app, window: axWindow)
                 self?.closePicker()
-            }
+            },
+            onCancel: { [weak self] in self?.closePicker() }
         )
         .environmentObject(themeManager)
         popover.contentViewController = NSHostingController(rootView: contentView)
@@ -264,6 +287,8 @@ class WindowManager {
             selectedApp = nil
             selectedAppName = nil
             isPinned = false
+        pinnedWindow = nil
+            pinnedWindow = nil
             statusText = "Select an app to begin"
             defaults.removeObject(forKey: "lastPinnedAppBundleID")
             stopPinTimer()
@@ -279,6 +304,8 @@ class WindowManager {
             selectedApp = nil
             selectedAppName = nil
             isPinned = false
+        pinnedWindow = nil
+            pinnedWindow = nil
             statusText = "Select an app to begin"
             defaults.removeObject(forKey: "lastPinnedAppBundleID")
             stopPinTimer()
@@ -290,6 +317,7 @@ class WindowManager {
         selectedApp = app
         selectedAppName = appName
         isPinned = false
+        pinnedWindow = nil
         statusText = "Selected: \(appName)"
         stopPinTimer()
         updateStatusBarItem()
@@ -313,8 +341,8 @@ class WindowManager {
             return
         }
 
-        let axApp = AXUIElementCreateApplication(pid)
-        if let window = getAccessibleWindow(from: axApp) {
+        let window = (isPinned ? pinnedWindow : nil) ?? getAccessibleWindow(from: AXUIElementCreateApplication(pid))
+        if let window {
             togglePinState(for: window)
             if isPinned {
                 showPinNotification() // Show pin notification for manual pin
@@ -594,7 +622,8 @@ class WindowManager {
     // Update status bar
     private func updateStatusBarItem() {
         if let button = statusItem?.button {
-            button.title = selectedApp != nil ? "\(selectedApp!.localizedName ?? "App") (\(isPinned ? "Pinned" : "Unpinned"))" : ""
+            // No title: a square status item clips text to a stray glyph; the
+            // filled/outline icon carries the pinned state
             button.image = NSImage(systemSymbolName: isPinned ? "square.3.layers.3d.top.filled" : "square.3.layers.3d", accessibilityDescription: "Pinnacle")
         } else {
             print("Cannot update status bar item: button is nil")
@@ -606,8 +635,8 @@ class WindowManager {
         stopPinTimer()
         pinTimer = Timer.scheduledTimer(withTimeInterval: pinCheckInterval, repeats: true) { [weak self] _ in
             guard let self = self, self.isPinned, let app = self.selectedApp, let pid = app.processIdentifier as pid_t? else { return }
-            let axApp = AXUIElementCreateApplication(pid)
-            guard let currentWindow = self.getAccessibleWindow(from: axApp) else {
+            // Enforce the window the user chose, not whatever the app focuses later
+            guard let currentWindow = self.pinnedWindow ?? self.getAccessibleWindow(from: AXUIElementCreateApplication(pid)) else {
                 self.statusText = "Error: Cannot access window"
                 print("Pin timer: Cannot access window")
                 self.updateMenuItems()
@@ -641,6 +670,7 @@ class WindowManager {
             // Pin
             raiseWindow(window)
             isPinned = true
+            pinnedWindow = window
             statusText = "Status: Pinned"
             // Activate once so the pinned window comes forward; the pin timer never activates again
             selectedApp?.activate(options: [.activateAllWindows])
@@ -660,6 +690,9 @@ class WindowManager {
         } else {
             // Unpin
             isPinned = false
+        pinnedWindow = nil
+            pinnedWindow = nil
+            pinnedWindow = nil
             statusText = "Status: Unpinned"
             defaults.removeObject(forKey: "lastPinnedAppBundleID")
             stopPinTimer()
@@ -708,6 +741,7 @@ class WindowManager {
             self.pinOverlay?.stop()
             self.pinOverlay = nil
             self.isPinned = false
+            self.pinnedWindow = nil
             self.statusText = "Pinned window closed"
             self.defaults.removeObject(forKey: "lastPinnedAppBundleID")
             self.stopPinTimer()
@@ -799,6 +833,7 @@ class WindowManager {
             self.selectedApp = nil
             self.selectedAppName = nil
             self.isPinned = false
+            self.pinnedWindow = nil
             self.statusText = "Selected app terminated."
             self.defaults.removeObject(forKey: "lastPinnedAppBundleID")
             self.stopPinTimer()
@@ -822,10 +857,21 @@ class WindowManager {
 }
 
 // MARK: AppSelectionView
+// A pinnable standard window of a running app
+struct PinnableWindow {
+    let element: AXUIElement
+    let title: String
+}
+
 struct AppSelectionView: View {
     let apps: [NSRunningApplication]
-    let onSelect: (String?) -> Void
-    
+    let windowsFor: (NSRunningApplication) -> [PinnableWindow]
+    let onPick: (NSRunningApplication, AXUIElement?) -> Void
+    let onCancel: () -> Void
+
+    @State private var expandedApp: NSRunningApplication?
+    @State private var appWindows: [PinnableWindow] = []
+    @State private var windowCounts: [pid_t: Int] = [:]
     @State private var selectedIndex: Int = 0
     @State private var hoveredApp: String?
     @State private var isAppearing = false
@@ -875,17 +921,18 @@ struct AppSelectionView: View {
             }
             
             VStack(spacing: 0) {
-                // Header with search
-                headerView
-                
-                // Main content
-                if filteredApps.isEmpty {
-                    emptyStateView
+                if let expandedApp {
+                    windowListView(for: expandedApp)
                 } else {
-                    appGridView
+                    headerView
+
+                    if filteredApps.isEmpty {
+                        emptyStateView
+                    } else {
+                        appGridView
+                    }
                 }
-                
-                // Footer with instructions
+
                 footerView
             }
             .padding(20)
@@ -901,6 +948,12 @@ struct AppSelectionView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 isSearchFocused = true
             }
+            // One AX round-trip per app to badge multi-window apps
+            var counts: [pid_t: Int] = [:]
+            for app in apps {
+                counts[app.processIdentifier] = windowsFor(app).count
+            }
+            windowCounts = counts
             // Install a single key monitor for the popup's lifetime. Local monitors are
             // app-wide, so only handle unmodified keys aimed at this window, and leave
             // IME composition (marked text) alone.
@@ -1032,12 +1085,13 @@ struct AppSelectionView: View {
                         AppItemView(
                             app: app,
                             appName: appName,
+                            windowCount: windowCounts[app.processIdentifier] ?? 0,
                             isSelected: index == selectedIndex,
                             isHovered: hoveredApp == appName,
                             themeManager: themeManager,
                             onTap: {
                                 selectedIndex = index
-                                selectCurrentApp()
+                                choose(app)
                             },
                             onHover: { isHovered in
                                 hoveredApp = isHovered ? appName : nil
@@ -1072,6 +1126,7 @@ struct AppSelectionView: View {
     
     // MARK: - Helper Methods
     private func handleKeyPress(keyCode: UInt16) -> Bool {
+        let itemCount = expandedApp != nil ? appWindows.count : filteredApps.count
         switch keyCode {
         case 126: // Up arrow
             withAnimation(.easeInOut(duration: 0.15)) {
@@ -1081,7 +1136,7 @@ struct AppSelectionView: View {
 
         case 125: // Down arrow
             withAnimation(.easeInOut(duration: 0.15)) {
-                selectedIndex = min(max(filteredApps.count - 1, 0), selectedIndex + 1)
+                selectedIndex = min(max(itemCount - 1, 0), selectedIndex + 1)
             }
             return true
 
@@ -1090,7 +1145,11 @@ struct AppSelectionView: View {
             return true
 
         case 53: // Escape
-            onSelect(nil)
+            if expandedApp != nil {
+                collapseWindowList()
+            } else {
+                onCancel()
+            }
             return true
 
         default:
@@ -1113,11 +1172,115 @@ struct AppSelectionView: View {
     }
 
     private func selectCurrentApp() {
-        guard filteredApps.indices.contains(selectedIndex) else { return }
-        let selectedApp = filteredApps[selectedIndex]
-        withAnimation(.easeInOut(duration: 0.2)) {
-            onSelect(selectedApp.localizedName)
+        if let expandedApp {
+            guard appWindows.indices.contains(selectedIndex) else { return }
+            onPick(expandedApp, appWindows[selectedIndex].element)
+            return
         }
+        guard filteredApps.indices.contains(selectedIndex) else { return }
+        choose(filteredApps[selectedIndex])
+    }
+
+    // Single-window apps pin directly; multi-window apps get a window list
+    private func choose(_ app: NSRunningApplication) {
+        let windows = windowsFor(app)
+        if windows.count > 1 {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                expandedApp = app
+                appWindows = windows
+                selectedIndex = 0
+            }
+        } else {
+            onPick(app, windows.first?.element)
+        }
+    }
+
+    private func collapseWindowList() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            expandedApp = nil
+            appWindows = []
+            selectedIndex = 0
+        }
+    }
+
+    // MARK: - Window List
+    private func windowListView(for app: NSRunningApplication) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 9) {
+                Button(action: collapseWindowList) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(themeManager.accentColor)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(Color.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to apps")
+
+                if let icon = app.icon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 22, height: 22)
+                }
+                Text(app.localizedName ?? "Windows")
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundColor(.primary)
+
+                Spacer()
+
+                Text("\(appWindows.count)")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundColor(themeManager.accentColor)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(themeManager.accentColor.opacity(0.13)))
+            }
+
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(Array(appWindows.enumerated()), id: \.offset) { index, window in
+                        Button(action: { onPick(app, window.element) }) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "macwindow")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundColor(themeManager.accentColor.opacity(0.85))
+                                Text(window.title)
+                                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Image(systemName: "arrow.up.right.square")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary.opacity(index == selectedIndex ? 1 : 0))
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 11)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(index == selectedIndex ? themeManager.accentColor.opacity(0.14) : Color.white.opacity(0.035))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .strokeBorder(index == selectedIndex ? themeManager.accentColor.opacity(0.85) : .clear, lineWidth: 1.5)
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { hovering in
+                            if hovering { selectedIndex = index }
+                        }
+                    }
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 2)
+            }
+            .scrollIndicators(.never)
+        }
+        .transition(.asymmetric(
+            insertion: .move(edge: .trailing).combined(with: .opacity),
+            removal: .move(edge: .trailing).combined(with: .opacity)
+        ))
     }
 }
 
@@ -1125,6 +1288,7 @@ struct AppSelectionView: View {
 struct AppItemView: View {
     let app: NSRunningApplication
     let appName: String
+    let windowCount: Int
     let isSelected: Bool
     let isHovered: Bool
     let themeManager: ThemeManager
@@ -1148,6 +1312,17 @@ struct AppItemView: View {
                     }
                 }
                 .frame(width: 46, height: 46)
+                .overlay(alignment: .topTrailing) {
+                    if windowCount > 1 {
+                        Text("\(windowCount)")
+                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .foregroundColor(Color(hex: "#0B241E") ?? .black)
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(themeManager.accentColor))
+                            .offset(x: 8, y: -5)
+                    }
+                }
 
                 Text(appName)
                     .font(.system(size: 12, weight: .medium, design: .rounded))

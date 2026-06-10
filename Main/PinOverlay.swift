@@ -29,12 +29,25 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         positionTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             self?.trackTarget()
         }
+        // App switches are exactly when occlusion flips; reacting to them
+        // directly beats waiting out the next poll tick
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.trackTarget()
+        }
         print("PinOverlay: started for window \(windowID)")
     }
 
     func stop() {
         positionTimer?.invalidate()
         positionTimer = nil
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+        }
+        activationObserver = nil
+        delayedStop?.cancel()
+        delayedStop = nil
         stopStream()
         overlayWindow?.orderOut(nil)
         overlayWindow = nil
@@ -45,6 +58,8 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     // Shown only while the real window is covered; when it is frontmost the
     // mirror would just sit on top of identical pixels and add capture lag
     private func show() {
+        delayedStop?.cancel()
+        delayedStop = nil
         guard let window = overlayWindow, !window.isVisible else { return }
         window.orderFrontRegardless()
         startStreamIfNeeded()
@@ -53,10 +68,20 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     func hide() {
         guard let window = overlayWindow, window.isVisible else { return }
         window.orderOut(nil)
-        stopStream()
+        // Keep the stream warm briefly: rapid click-in/click-out would
+        // otherwise pay the capture restart latency as a visible flicker
+        delayedStop?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.stopStream()
+            self?.delayedStop = nil
+        }
+        delayedStop = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: item)
     }
 
     private var streamActive = false
+    private var delayedStop: DispatchWorkItem?
+    private var activationObserver: Any?
 
     private func startStreamIfNeeded() {
         guard !streamActive else { return }
