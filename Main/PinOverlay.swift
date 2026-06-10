@@ -61,6 +61,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
     func stop() {
         stoppedOverlay = true
+        stopSnapshotRefresh()
         positionTimer?.invalidate()
         positionTimer = nil
         if let activationObserver {
@@ -87,17 +88,35 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         case .mirror:
             startStreamIfNeeded()
         case .snapshot:
-            captureStill()
+            startSnapshotRefresh()
         case .ghost:
             break
         }
     }
 
-    // One still per cover event: shows real content without a running stream,
-    // so the system capture pill never persists
+    // Periodic one-shot screenshots (the way AltTab does it): live-ish content
+    // with no running SCStream, so the system shows only the brief capture
+    // indicator instead of the persistent menu-bar pill
+    private func startSnapshotRefresh() {
+        guard snapshotTimer == nil else { return }
+        captureStill()
+        let timer = Timer.scheduledTimer(withTimeInterval: snapshotInterval, repeats: true) { [weak self] _ in
+            self?.captureStill()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        snapshotTimer = timer
+    }
+
+    private func stopSnapshotRefresh() {
+        snapshotTimer?.invalidate()
+        snapshotTimer = nil
+    }
+
     private func captureStill() {
-        guard #available(macOS 14.0, *) else { return }
+        guard #available(macOS 14.0, *), !capturingStill else { return }
+        capturingStill = true
         Task {
+            defer { Task { @MainActor in self.capturingStill = false } }
             guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
                   let target = content.windows.first(where: { $0.windowID == targetWindowID }),
                   target.frame.width > 0 else { return }
@@ -127,6 +146,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
             return
         }
         window.orderOut(nil)
+        stopSnapshotRefresh()
         delayedStop?.cancel()
         guard keepWarm else {
             delayedStop = nil
@@ -145,6 +165,9 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     }
 
     private var streamActive = false
+    private var capturingStill = false
+    private var snapshotTimer: Timer?
+    private let snapshotInterval: TimeInterval = 0.3 // ~3fps: live enough, cheap
     private var delayedStop: DispatchWorkItem?
     private var activationObserver: Any?
 

@@ -264,7 +264,7 @@ class WindowManager {
 
         // Ghost pins draw a name chip (no Screen Recording, no capture pill);
         // snapshot pins show a one-shot still (capture for an instant only)
-        let styleKey = defaults.string(forKey: "pinStyle") ?? "mirror"
+        let styleKey = defaults.string(forKey: "pinStyle") ?? "snapshot"
         let ghost = styleKey == "ghost"
 
         if !ghost {

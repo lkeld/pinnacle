@@ -4,7 +4,7 @@ import LaunchAtLogin
 
 struct SettingsView: View {
     @AppStorage("isAppPersistenceEnabled") private var isAppPersistenceEnabled: Bool = false
-    @AppStorage("pinStyle") private var pinStyle: String = "mirror"
+    @AppStorage("pinStyle") private var pinStyle: String = "snapshot"
     private let mint = Color(hex: "#58E5AF") ?? .green
 
     var body: some View {
@@ -52,16 +52,16 @@ struct SettingsView: View {
         card(icon: "square.3.layers.3d.top.filled", title: "Pin Style") {
             VStack(spacing: 8) {
                 styleRow(
-                    key: "mirror",
-                    icon: "play.rectangle.on.rectangle",
-                    title: "Live Mirror",
-                    detail: "Covered windows show a live view. macOS shows its capture indicator while the mirror is visible."
-                )
-                styleRow(
                     key: "snapshot",
                     icon: "camera.viewfinder",
-                    title: "Snapshot",
-                    detail: "Covered windows show a still image taken the moment they're covered. Capture lasts an instant, so no indicator lingers."
+                    title: "Live Snapshot",
+                    detail: "Refreshes a few times a second from periodic screenshots. No menu-bar recording pill — only the brief Control Center indicator, like AltTab. Recommended."
+                )
+                styleRow(
+                    key: "mirror",
+                    icon: "play.rectangle.on.rectangle",
+                    title: "Smooth Mirror",
+                    detail: "A continuous 30fps stream — buttery for video, but shows the macOS recording pill in the menu bar the whole time it's visible."
                 )
                 styleRow(
                     key: "ghost",
