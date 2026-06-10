@@ -353,8 +353,8 @@ class WindowManager {
     private func setupStatusBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem?.button {
-            // Use a premium-looking system symbol for the status bar item
-            let systemIcon = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinnacle")
+            // Layer-stack glyph matches the app icon's lifted-window mark
+            let systemIcon = NSImage(systemSymbolName: "square.3.layers.3d.top.filled", accessibilityDescription: "Pinnacle")
             systemIcon?.isTemplate = true // Allows the icon to respect the system's dark/light mode
             systemIcon?.size = NSSize(width: 18, height: 18) // Set the size of the icon
             button.image = systemIcon
@@ -488,7 +488,7 @@ class WindowManager {
     private func updateStatusBarItem() {
         if let button = statusItem?.button {
             button.title = selectedApp != nil ? "\(selectedApp!.localizedName ?? "App") (\(isPinned ? "Pinned" : "Unpinned"))" : ""
-            button.image = NSImage(systemSymbolName: isPinned ? "pin.fill" : "pin", accessibilityDescription: "Pinnacle")
+            button.image = NSImage(systemSymbolName: isPinned ? "square.3.layers.3d.top.filled" : "square.3.layers.3d", accessibilityDescription: "Pinnacle")
         } else {
             print("Cannot update status bar item: button is nil")
         }
@@ -744,21 +744,27 @@ struct AppSelectionView: View {
     
     var body: some View {
         ZStack {
-            // glassmorphic background
-            VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
-                .ignoresSafeArea()
-                .overlay(
-                    RadialGradient(
-                        gradient: Gradient(colors: [
-                            themeManager.accentColor.opacity(0.15),
-                            themeManager.accentColor.opacity(0.05),
-                            .clear
-                        ]),
-                        center: .topLeading,
-                        startRadius: 50,
-                        endRadius: 200
+            // glassmorphic background; real Liquid Glass on macOS 26+
+            if #available(macOS 26.0, *) {
+                Color.clear
+                    .glassEffect(.regular.tint(themeManager.accentColor.opacity(0.12)), in: RoundedRectangle(cornerRadius: 20))
+                    .ignoresSafeArea()
+            } else {
+                VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
+                    .ignoresSafeArea()
+                    .overlay(
+                        RadialGradient(
+                            gradient: Gradient(colors: [
+                                themeManager.accentColor.opacity(0.15),
+                                themeManager.accentColor.opacity(0.05),
+                                .clear
+                            ]),
+                            center: .topLeading,
+                            startRadius: 50,
+                            endRadius: 200
+                        )
                     )
-                )
+            }
             
             VStack(spacing: 0) {
                 // Header with search
@@ -1088,21 +1094,26 @@ struct UnpinNotificationView: View {
 
     var body: some View {
         ZStack {
-            VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
-                .overlay(
-                    LinearGradient(
-                        gradient: Gradient(colors: [themeManager.accentColor.opacity(0.1), .white.opacity(0.1)]),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+            if #available(macOS 26.0, *) {
+                Color.clear
+                    .glassEffect(.regular.tint(themeManager.accentColor.opacity(0.25)), in: RoundedRectangle(cornerRadius: 16))
+            } else {
+                VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
+                    .overlay(
+                        LinearGradient(
+                            gradient: Gradient(colors: [themeManager.accentColor.opacity(0.1), .white.opacity(0.1)]),
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
                     )
-                )
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(themeManager.accentColor.opacity(0.3), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.1), radius: 2)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(themeManager.accentColor.opacity(0.3), lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.1), radius: 2)
+            }
 
             Text("Unpinned")
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
@@ -1133,21 +1144,26 @@ struct PinNotificationView: View {
 
     var body: some View {
         ZStack {
-            VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
-                .overlay(
-                    LinearGradient(
-                        gradient: Gradient(colors: [themeManager.accentColor.opacity(0.1), .white.opacity(0.1)]),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+            if #available(macOS 26.0, *) {
+                Color.clear
+                    .glassEffect(.regular.tint(themeManager.accentColor.opacity(0.25)), in: RoundedRectangle(cornerRadius: 16))
+            } else {
+                VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
+                    .overlay(
+                        LinearGradient(
+                            gradient: Gradient(colors: [themeManager.accentColor.opacity(0.1), .white.opacity(0.1)]),
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
                     )
-                )
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(themeManager.accentColor.opacity(0.3), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.1), radius: 2)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(themeManager.accentColor.opacity(0.3), lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.1), radius: 2)
+            }
 
             Text("Pinned")
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
