@@ -4,8 +4,13 @@ import ScreenCaptureKit
 // Permission state is always read live from the system, never cached: that is
 // what lets onboarding resume at exactly the incomplete step after a relaunch.
 enum Permissions {
+    // AXIsProcessTrusted can cache a stale false in a running process after the
+    // grant lands; a real systemwide AX call reflects the live TCC state
     static var accessibilityGranted: Bool {
-        AXIsProcessTrusted()
+        if AXIsProcessTrusted() { return true }
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &value)
+        return error != .apiDisabled && error != .cannotComplete
     }
 
     static var screenRecordingGranted: Bool {
@@ -32,6 +37,7 @@ final class OnboardingModel: ObservableObject {
     var onFinished: (() -> Void)?
     private let defaults = UserDefaults.standard
     private var promptedScreenRecording = false
+    private var advanceScheduled = false
 
     init() {
         if defaults.bool(forKey: "hasCompletedOnboarding") {
@@ -58,29 +64,40 @@ final class OnboardingModel: ObservableObject {
         let sr = Permissions.screenRecordingGranted
         if ax != accessibilityGranted {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { accessibilityGranted = ax }
-            if ax && step == .accessibility {
-                advanceSoon()
-            }
         }
         if sr != screenRecordingGranted {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { screenRecordingGranted = sr }
-            if sr && step == .screenRecording {
-                advanceSoon()
-            }
+        }
+        // Never sit on a step that's already satisfied
+        if (step == .accessibility && ax) || (step == .screenRecording && sr) {
+            advanceSoon()
         }
     }
 
     // Let the granted checkmark land before sliding to the next step
     private func advanceSoon() {
+        guard !advanceScheduled else { return }
+        advanceScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+            self?.advanceScheduled = false
             self?.advance()
         }
     }
 
+    // Skip permission steps that are already granted (e.g. carried over from a
+    // previous install) so nobody lands on a step with nothing left to do
     func advance() {
-        guard let index = steps.firstIndex(of: step), index + 1 < steps.count else { return }
+        guard let index = steps.firstIndex(of: step) else { return }
+        var next = index + 1
+        while next < steps.count {
+            let candidate = steps[next]
+            if candidate == .accessibility && Permissions.accessibilityGranted { next += 1; continue }
+            if candidate == .screenRecording && Permissions.screenRecordingGranted { next += 1; continue }
+            break
+        }
+        guard next < steps.count else { return }
         withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
-            step = steps[index + 1]
+            step = steps[next]
         }
     }
 
@@ -185,8 +202,9 @@ struct OnboardingView: View {
                 grantTitle: "Grant Access",
                 onGrant: { model.requestAccessibility() },
                 onManual: { model.openSettings(pane: "Privacy_Accessibility") },
-                footer: nil,
-                onFooter: nil
+                onContinue: { model.advance() },
+                footer: "Granted it but still stuck? Relaunch Pinnacle",
+                onFooter: { model.relaunch() }
             )
         case .screenRecording:
             PermissionStep(
@@ -197,6 +215,7 @@ struct OnboardingView: View {
                 grantTitle: "Grant Access",
                 onGrant: { model.requestScreenRecording() },
                 onManual: { model.openSettings(pane: "Privacy_ScreenCapture") },
+                onContinue: { model.advance() },
                 footer: "Granted it but still waiting? Relaunch Pinnacle",
                 onFooter: { model.relaunch() }
             )
@@ -253,6 +272,7 @@ private struct PermissionStep: View {
     let grantTitle: String
     let onGrant: () -> Void
     let onManual: () -> Void
+    let onContinue: () -> Void
     let footer: String?
     let onFooter: (() -> Void)?
     var skipTitle: String?
@@ -280,7 +300,8 @@ private struct PermissionStep: View {
                 .padding(.bottom, 12)
 
             if granted {
-                EmptyView()
+                Button("Continue") { onContinue() }
+                    .buttonStyle(MintButtonStyle())
             } else {
                 Button(grantTitle) { onGrant() }
                     .buttonStyle(MintButtonStyle())

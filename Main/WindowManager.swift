@@ -32,7 +32,7 @@ class WindowManager {
     private var requestedScreenCapture = false
 
     init() {
-        print("WindowManager initialized")
+        print("WindowManager initialized, AX trusted: \(AXIsProcessTrusted())")
         setupStatusBarItem()
         setupAppTerminationObserver()
         updateRunningApps()
