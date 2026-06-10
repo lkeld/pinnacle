@@ -11,6 +11,7 @@
 		82B73E662DEAE0EA00920F32 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 82B73E652DEAE0EA00920F32 /* Assets.xcassets */; };
 		82B73E692DEAE0EA00920F32 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 82B73E682DEAE0EA00920F32 /* Preview Assets.xcassets */; };
 		82B73E742DEAE0EB00920F32 /* AlwaysOnTopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E732DEAE0EB00920F32 /* AlwaysOnTopTests.swift */; };
+		AA00000000000000000000B1 /* SettingsRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000F1 /* SettingsRenderTests.swift */; };
 		82B73E7E2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E7D2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift */; };
 		82B73E802DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E7F2DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift */; };
 		82B73E912DEAE10500920F32 /* WindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E8C2DEAE10500920F32 /* WindowManager.swift */; };
@@ -47,6 +48,7 @@
 		82B73E6A2DEAE0EB00920F32 /* AlwaysOnTop.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AlwaysOnTop.entitlements; sourceTree = "<group>"; };
 		82B73E6F2DEAE0EB00920F32 /* AlwaysOnTopTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AlwaysOnTopTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		82B73E732DEAE0EB00920F32 /* AlwaysOnTopTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopTests.swift; sourceTree = "<group>"; };
+		AA00000000000000000000F1 /* SettingsRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRenderTests.swift; sourceTree = "<group>"; };
 		82B73E792DEAE0EB00920F32 /* AlwaysOnTopUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AlwaysOnTopUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		82B73E7D2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopUITests.swift; sourceTree = "<group>"; };
 		82B73E7F2DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopUITestsLaunchTests.swift; sourceTree = "<group>"; };
@@ -150,6 +152,7 @@
 			isa = PBXGroup;
 			children = (
 				82B73E732DEAE0EB00920F32 /* AlwaysOnTopTests.swift */,
+				AA00000000000000000000F1 /* SettingsRenderTests.swift */,
 			);
 			path = AlwaysOnTopTests;
 			sourceTree = "<group>";
@@ -315,6 +318,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				82B73E742DEAE0EB00920F32 /* AlwaysOnTopTests.swift in Sources */,
+				AA00000000000000000000B1 /* SettingsRenderTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
