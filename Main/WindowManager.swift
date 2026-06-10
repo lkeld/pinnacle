@@ -982,17 +982,27 @@ struct AppSelectionView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 isSearchFocused = true
             }
-            // One AX round-trip per app: window counts for badges, zero-window
-            // filtering, and which apps hold a pin
-            var counts: [pid_t: Int] = [:]
-            var ids: [pid_t: Set<CGWindowID>] = [:]
-            for app in apps {
-                guard let windows = windowsFor(app) else { continue } // unknown: stays visible
-                counts[app.processIdentifier] = windows.count
-                ids[app.processIdentifier] = Set(windows.map(\.windowID))
+            // Off the main thread: an AX query per app (some apps answer
+            // slowly) used to block the popover from painting. The picker
+            // shows all apps immediately; counts, badges, and the windowless
+            // filter fill in a beat later.
+            let snapshot = apps
+            let resolve = windowsFor
+            DispatchQueue.global(qos: .userInitiated).async {
+                var counts: [pid_t: Int] = [:]
+                var ids: [pid_t: Set<CGWindowID>] = [:]
+                for app in snapshot {
+                    guard let windows = resolve(app) else { continue } // unknown: stays visible
+                    counts[app.processIdentifier] = windows.count
+                    ids[app.processIdentifier] = Set(windows.map(\.windowID))
+                }
+                DispatchQueue.main.async {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        windowCounts = counts
+                        appWindowIDs = ids
+                    }
+                }
             }
-            windowCounts = counts
-            appWindowIDs = ids
             // Install a single key monitor for the popup's lifetime. Local monitors are
             // app-wide, so only handle unmodified keys aimed at this window, and leave
             // IME composition (marked text) alone.
