@@ -759,7 +759,7 @@ class WindowManager {
             self.updateMenuItems()
         }
         overlay.start(windowID: windowID, ownerPID: ownerPID, frame: frame,
-                      style: ghost ? .ghost : .mirror, appName: selectedApp?.localizedName)
+                      style: ghost ? .ghost : .mirror, appName: selectedApp?.localizedName, appIcon: selectedApp?.icon)
         pinOverlay = overlay
         stopPinTimer() // the overlay tracks and shows itself; nothing left to enforce
         statusText = ghost ? "Status: Pinned (ghost)" : "Status: Pinned (mirrored)"

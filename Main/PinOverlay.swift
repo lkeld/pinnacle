@@ -1,5 +1,6 @@
 import Cocoa
 import ScreenCaptureKit
+import SwiftUI
 
 // Floating window that live-mirrors the pinned window via ScreenCaptureKit.
 // Used when raising via the Accessibility API has no effect (macOS 26 accepts
@@ -19,6 +20,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
     private var style: Style = .mirror
     private var appName: String?
+    private var appIcon: NSImage?
 
     private var overlayWindow: NSWindow?
     private var contentLayer: CALayer?
@@ -29,9 +31,10 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     private var targetOwnerPID: pid_t = 0
     private var lastFrame: CGRect = .zero
 
-    func start(windowID: CGWindowID, ownerPID: pid_t, frame: CGRect, style: Style = .mirror, appName: String? = nil) {
+    func start(windowID: CGWindowID, ownerPID: pid_t, frame: CGRect, style: Style = .mirror, appName: String? = nil, appIcon: NSImage? = nil) {
         self.style = style
         self.appName = appName
+        self.appIcon = appIcon
         targetWindowID = windowID
         targetOwnerPID = ownerPID
         lastFrame = frame
@@ -124,7 +127,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
     private func createOverlayWindow(frame: CGRect) {
         let window = NSWindow(
-            contentRect: Self.appKitRect(fromCGRect: frame),
+            contentRect: Self.appKitRect(fromCGRect: style == .ghost ? Self.chipRect(over: frame) : frame),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -132,21 +135,40 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         window.level = .floating
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.hasShadow = false
+        window.hasShadow = style == .ghost
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenAuxiliary]
 
-        let view = ClickThroughToTargetView()
-        view.onClick = { [weak self] in self?.onActivateTarget?() }
-        view.wantsLayer = true
-        view.layer?.cornerRadius = 10
-        view.layer?.masksToBounds = true
-        view.layer?.contentsGravity = .resize
-        window.contentView = view
-        contentLayer = view.layer
-        installPlaceholder(in: view.layer, size: window.frame.size)
+        if style == .ghost {
+            let chip = GhostChipView(icon: appIcon, name: appName ?? "Pinned window") { [weak self] in
+                self?.onActivateTarget?()
+            }
+            window.contentView = NSHostingView(rootView: chip)
+        } else {
+            let view = ClickThroughToTargetView()
+            view.onClick = { [weak self] in self?.onActivateTarget?() }
+            view.wantsLayer = true
+            view.layer?.cornerRadius = 10
+            view.layer?.masksToBounds = true
+            view.layer?.contentsGravity = .resize
+            window.contentView = view
+            contentLayer = view.layer
+            installPlaceholder(in: view.layer, size: window.frame.size)
+        }
 
         overlayWindow = window
+    }
+
+    // A compact card hovering near the top of the covered window's area
+    private static func chipRect(over frame: CGRect) -> CGRect {
+        let width: CGFloat = 248
+        let height: CGFloat = 64
+        return CGRect(
+            x: frame.midX - width / 2,
+            y: frame.minY + 16,
+            width: width,
+            height: height
+        )
     }
 
     // Branded surface shown until the first captured frame arrives, so the
@@ -174,38 +196,19 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
             glyph.contentsGravity = .resizeAspect
             glyph.frame = CGRect(
                 x: (size.width - glyphSize.width) / 2,
-                y: (size.height - glyphSize.height) / 2 + (style == .ghost ? 22 : 0),
+                y: (size.height - glyphSize.height) / 2,
                 width: glyphSize.width,
                 height: glyphSize.height
             )
             glyph.autoresizingMask = [.layerMinXMargin, .layerMaxXMargin, .layerMinYMargin, .layerMaxYMargin]
-            if style == .mirror {
-                let pulse = CABasicAnimation(keyPath: "opacity")
-                pulse.fromValue = 0.45
-                pulse.toValue = 1.0
-                pulse.duration = 0.9
-                pulse.autoreverses = true
-                pulse.repeatCount = .infinity
-                glyph.add(pulse, forKey: "pulse")
-            }
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.45
+            pulse.toValue = 1.0
+            pulse.duration = 0.9
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            glyph.add(pulse, forKey: "pulse")
             gradient.addSublayer(glyph)
-        }
-
-        if style == .ghost {
-            func textLayer(_ string: String, size fontSize: CGFloat, alpha: CGFloat, yOffset: CGFloat) -> CATextLayer {
-                let text = CATextLayer()
-                text.string = string
-                text.font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
-                text.fontSize = fontSize
-                text.foregroundColor = NSColor.white.withAlphaComponent(alpha).cgColor
-                text.alignmentMode = .center
-                text.contentsScale = 2
-                text.frame = CGRect(x: 0, y: size.height / 2 + yOffset, width: size.width, height: fontSize + 8)
-                text.autoresizingMask = [.layerWidthSizable, .layerMinYMargin, .layerMaxYMargin]
-                return text
-            }
-            gradient.addSublayer(textLayer(appName ?? "Pinned window", size: 17, alpha: 0.9, yOffset: -28))
-            gradient.addSublayer(textLayer("Click to bring forward", size: 12, alpha: 0.45, yOffset: -54))
         }
 
         layer.addSublayer(gradient)
@@ -279,8 +282,8 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         guard frame != lastFrame else { return }
         let sizeChanged = frame.size != lastFrame.size
         lastFrame = frame
-        overlayWindow?.setFrame(Self.appKitRect(fromCGRect: frame), display: true)
-        if sizeChanged, let stream {
+        overlayWindow?.setFrame(Self.appKitRect(fromCGRect: style == .ghost ? Self.chipRect(over: frame) : frame), display: true)
+        if style == .mirror, sizeChanged, let stream {
             let config = SCStreamConfiguration()
             let scale = NSScreen.main?.backingScaleFactor ?? 2.0
             config.width = Int(frame.width * scale)
@@ -354,6 +357,55 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
             print("PinOverlay: stream stopped: \(error)")
             self.onTargetGone?()
         }
+    }
+}
+
+// Compact ghost-pin card: names the covered window, click summons it
+private struct GhostChipView: View {
+    let icon: NSImage?
+    let name: String
+    let onTap: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 34, height: 34)
+            } else {
+                Image(systemName: "square.3.layers.3d.top.filled")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundColor(Color(hex: "#58E5AF") ?? .green)
+                    .frame(width: 34, height: 34)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                Text("Click to bring forward")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.5))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 13)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            LinearGradient(
+                gradient: Gradient(colors: [Color(hex: "#1A5244") ?? .green, Color(hex: "#0B241E") ?? .black]),
+                startPoint: .topTrailing,
+                endPoint: .bottomLeading
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder((Color(hex: "#58E5AF") ?? .green).opacity(0.3), lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
     }
 }
 
