@@ -1,6 +1,27 @@
+# macOS
+.DS_Store
+
+# Xcode
 build/
 DerivedData/
-.DS_Store
+*.xcuserstate
 xcuserdata/
-CLAUDE.md
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+
+# Swift Package Manager
+.build/
+.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+
+# Build artifacts
+*.dSYM
+*.dSYM.zip
+*.profraw
+
+# Distribution output
 dist/
+
+# Local tooling (not part of the project)
+CLAUDE.md
