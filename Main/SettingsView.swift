@@ -4,6 +4,7 @@ import LaunchAtLogin
 
 struct SettingsView: View {
     @AppStorage("isAppPersistenceEnabled") private var isAppPersistenceEnabled: Bool = false
+    @AppStorage("ghostPinMode") private var ghostPinMode: Bool = false
     @StateObject private var themeManager = ThemeManager.shared
 
     var body: some View {
@@ -131,6 +132,30 @@ struct SettingsView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Persist last pinned app after restart")
+
+                Divider()
+                    .background(Color.secondary.opacity(0.3))
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Ghost Mode")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(.primary)
+
+                        Text("Pin without screen recording: covered windows show a placeholder card instead of live content")
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                    }
+
+                    Spacer()
+
+                    Toggle("", isOn: $ghostPinMode)
+                        .toggleStyle(SwitchToggleStyle())
+                        .scaleEffect(0.8)
+                        .accentColor(themeManager.accentColor)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Ghost mode: pin without screen recording")
             }
         }
     }

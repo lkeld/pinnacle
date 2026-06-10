@@ -2,6 +2,7 @@ import Cocoa
 import AppKit
 import SwiftUI
 import KeyboardShortcuts
+import ScreenCaptureKit
 import ServiceManagement
 
 // Private but long-stable AX-to-window-server bridge; the only way to get the
@@ -127,7 +128,9 @@ class WindowManager {
             var titleRef: CFTypeRef?
             AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)
             let title = (titleRef as? String) ?? ""
-            return PinnableWindow(element: window, title: title.isEmpty ? (app.localizedName ?? "Untitled window") : title)
+            var windowID: CGWindowID = 0
+            _AXUIElementGetWindow(window, &windowID)
+            return PinnableWindow(element: window, windowID: windowID, title: title.isEmpty ? (app.localizedName ?? "Untitled window") : title)
         }
     }
 
@@ -709,15 +712,21 @@ class WindowManager {
     private func startOverlayFallback(for window: AXUIElement, ownerPID: pid_t) {
         guard pinOverlay == nil else { return }
 
-        guard CGPreflightScreenCaptureAccess() else {
-            if !requestedScreenCapture {
-                requestedScreenCapture = true
-                print("Overlay fallback: screen recording needed, showing setup guide")
-                statusText = "Grant Screen Recording in the setup guide"
-                showOnboarding()
-                updateMenuItems()
+        // Ghost pins draw a placeholder card instead of mirroring pixels:
+        // works without Screen Recording and never lights the capture pill
+        let ghost = defaults.bool(forKey: "ghostPinMode")
+
+        if !ghost {
+            guard CGPreflightScreenCaptureAccess() else {
+                if !requestedScreenCapture {
+                    requestedScreenCapture = true
+                    print("Overlay fallback: screen recording needed, showing setup guide")
+                    statusText = "Grant Screen Recording in the setup guide"
+                    showOnboarding()
+                    updateMenuItems()
+                }
+                return
             }
-            return
         }
 
         var windowID: CGWindowID = 0
@@ -749,11 +758,12 @@ class WindowManager {
             self.updateStatusBarItem()
             self.updateMenuItems()
         }
-        overlay.start(windowID: windowID, ownerPID: ownerPID, frame: frame)
+        overlay.start(windowID: windowID, ownerPID: ownerPID, frame: frame,
+                      style: ghost ? .ghost : .mirror, appName: selectedApp?.localizedName)
         pinOverlay = overlay
         stopPinTimer() // the overlay tracks and shows itself; nothing left to enforce
-        statusText = "Status: Pinned (mirrored)"
-        print("Overlay fallback engaged for window \(windowID)")
+        statusText = ghost ? "Status: Pinned (ghost)" : "Status: Pinned (mirrored)"
+        print("Overlay fallback engaged for window \(windowID), ghost: \(ghost)")
         updateStatusBarItem()
         updateMenuItems()
     }
@@ -861,6 +871,7 @@ class WindowManager {
 // A pinnable standard window of a running app
 struct PinnableWindow {
     let element: AXUIElement
+    let windowID: CGWindowID
     let title: String
 }
 
@@ -873,6 +884,7 @@ struct AppSelectionView: View {
     @State private var expandedApp: NSRunningApplication?
     @State private var appWindows: [PinnableWindow] = []
     @State private var windowCounts: [pid_t: Int] = [:]
+    @State private var windowPreviews: [CGWindowID: NSImage] = [:]
     @State private var selectedIndex: Int = 0
     @State private var hoveredApp: String?
     @State private var isAppearing = false
@@ -1191,8 +1203,32 @@ struct AppSelectionView: View {
                 appWindows = windows
                 selectedIndex = 0
             }
+            loadPreviews(for: windows)
         } else {
             onPick(app, windows.first?.element)
+        }
+    }
+
+    // One still per window via SCScreenshotManager: a single screenshot, not a
+    // stream, so it does not keep the system capture pill up
+    private func loadPreviews(for windows: [PinnableWindow]) {
+        guard #available(macOS 14.0, *), CGPreflightScreenCaptureAccess() else { return }
+        let ids = windows.map(\.windowID).filter { $0 != 0 }
+        Task {
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else { return }
+            for id in ids where windowPreviews[id] == nil {
+                guard let scWindow = content.windows.first(where: { $0.windowID == id }),
+                      scWindow.frame.width > 0 else { continue }
+                let config = SCStreamConfiguration()
+                let width = min(480, scWindow.frame.width)
+                config.width = Int(width)
+                config.height = Int(scWindow.frame.height * (width / scWindow.frame.width))
+                config.showsCursor = false
+                let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+                guard let cgImage = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { continue }
+                let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                await MainActor.run { windowPreviews[id] = image }
+            }
         }
     }
 
@@ -1242,22 +1278,41 @@ struct AppSelectionView: View {
                 VStack(spacing: 6) {
                     ForEach(Array(appWindows.enumerated()), id: \.offset) { index, window in
                         Button(action: { onPick(app, window.element) }) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "macwindow")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(themeManager.accentColor.opacity(0.85))
+                            HStack(spacing: 11) {
+                                Group {
+                                    if let preview = windowPreviews[window.windowID] {
+                                        Image(nsImage: preview)
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fill)
+                                    } else {
+                                        ZStack {
+                                            Color.white.opacity(0.05)
+                                            Image(systemName: "macwindow")
+                                                .font(.system(size: 16, weight: .medium))
+                                                .foregroundColor(themeManager.accentColor.opacity(0.6))
+                                        }
+                                    }
+                                }
+                                .frame(width: 94, height: 58)
+                                .clipShape(RoundedRectangle(cornerRadius: 7))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7)
+                                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                                )
+
                                 Text(window.title)
                                     .font(.system(size: 13, weight: .medium, design: .rounded))
                                     .foregroundColor(.primary)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
                                     .truncationMode(.middle)
                                 Spacer()
                                 Image(systemName: "arrow.up.right.square")
                                     .font(.system(size: 12))
                                     .foregroundColor(.secondary.opacity(index == selectedIndex ? 1 : 0))
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 11)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
                             .background(
                                 RoundedRectangle(cornerRadius: 10)
                                     .fill(index == selectedIndex ? themeManager.accentColor.opacity(0.14) : Color.white.opacity(0.035))

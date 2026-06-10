@@ -7,8 +7,18 @@ import ScreenCaptureKit
 // the real window on top, but we can keep a mirror of it on top of everything
 // without ever touching keyboard focus.
 final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
+    // Ghost pins show a branded placeholder card instead of live pixels:
+    // no capture, no Screen Recording permission, no system capture pill
+    enum Style {
+        case mirror
+        case ghost
+    }
+
     var onTargetGone: (() -> Void)?
     var onActivateTarget: (() -> Void)?
+
+    private var style: Style = .mirror
+    private var appName: String?
 
     private var overlayWindow: NSWindow?
     private var contentLayer: CALayer?
@@ -19,7 +29,9 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     private var targetOwnerPID: pid_t = 0
     private var lastFrame: CGRect = .zero
 
-    func start(windowID: CGWindowID, ownerPID: pid_t, frame: CGRect) {
+    func start(windowID: CGWindowID, ownerPID: pid_t, frame: CGRect, style: Style = .mirror, appName: String? = nil) {
+        self.style = style
+        self.appName = appName
         targetWindowID = windowID
         targetOwnerPID = ownerPID
         lastFrame = frame
@@ -62,7 +74,9 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         delayedStop = nil
         guard let window = overlayWindow, !window.isVisible else { return }
         window.orderFrontRegardless()
-        startStreamIfNeeded()
+        if style == .mirror {
+            startStreamIfNeeded()
+        }
     }
 
     func hide(keepWarm: Bool = true) {
@@ -160,19 +174,38 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
             glyph.contentsGravity = .resizeAspect
             glyph.frame = CGRect(
                 x: (size.width - glyphSize.width) / 2,
-                y: (size.height - glyphSize.height) / 2,
+                y: (size.height - glyphSize.height) / 2 + (style == .ghost ? 22 : 0),
                 width: glyphSize.width,
                 height: glyphSize.height
             )
             glyph.autoresizingMask = [.layerMinXMargin, .layerMaxXMargin, .layerMinYMargin, .layerMaxYMargin]
-            let pulse = CABasicAnimation(keyPath: "opacity")
-            pulse.fromValue = 0.45
-            pulse.toValue = 1.0
-            pulse.duration = 0.9
-            pulse.autoreverses = true
-            pulse.repeatCount = .infinity
-            glyph.add(pulse, forKey: "pulse")
+            if style == .mirror {
+                let pulse = CABasicAnimation(keyPath: "opacity")
+                pulse.fromValue = 0.45
+                pulse.toValue = 1.0
+                pulse.duration = 0.9
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                glyph.add(pulse, forKey: "pulse")
+            }
             gradient.addSublayer(glyph)
+        }
+
+        if style == .ghost {
+            func textLayer(_ string: String, size fontSize: CGFloat, alpha: CGFloat, yOffset: CGFloat) -> CATextLayer {
+                let text = CATextLayer()
+                text.string = string
+                text.font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+                text.fontSize = fontSize
+                text.foregroundColor = NSColor.white.withAlphaComponent(alpha).cgColor
+                text.alignmentMode = .center
+                text.contentsScale = 2
+                text.frame = CGRect(x: 0, y: size.height / 2 + yOffset, width: size.width, height: fontSize + 8)
+                text.autoresizingMask = [.layerWidthSizable, .layerMinYMargin, .layerMaxYMargin]
+                return text
+            }
+            gradient.addSublayer(textLayer(appName ?? "Pinned window", size: 17, alpha: 0.9, yOffset: -28))
+            gradient.addSublayer(textLayer("Click to bring forward", size: 12, alpha: 0.45, yOffset: -54))
         }
 
         layer.addSublayer(gradient)
