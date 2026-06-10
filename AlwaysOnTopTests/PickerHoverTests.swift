@@ -21,7 +21,8 @@ final class PickerHoverTests: XCTestCase {
         let view = AppSelectionView(
             apps: apps, pinnedIDs: [],
             windowsFor: { _ in nil },
-            onPick: { _, _ in }, onCancel: {}, onOpenSettings: {}
+            onPick: { _, _ in }, onCancel: {}, onOpenSettings: {},
+            pinnedItems: [], onUnpin: { _ in }
         ).environmentObject(ThemeManager.shared)
         window.contentView = NSHostingView(rootView: view)
         window.makeKeyAndOrderFront(nil)

@@ -71,6 +71,15 @@ class WindowManager {
         Set(pins.map(\.windowID))
     }
 
+    var pinnedItems: [PinnedItem] {
+        pins.map { PinnedItem(windowID: $0.windowID, appName: $0.app.localizedName ?? "App", icon: $0.app.icon, title: $0.title) }
+    }
+
+    func unpin(windowID: CGWindowID) {
+        guard let pin = pins.first(where: { $0.windowID == windowID }) else { return }
+        unpin(pin)
+    }
+
     private var pinSummary: String {
         pins.isEmpty ? "Nothing pinned" : "\(pins.count) pinned"
     }
@@ -339,7 +348,9 @@ class WindowManager {
             onOpenSettings: { [weak self] in
                 self?.closePicker()
                 self?.openSettingsWindow()
-            }
+            },
+            pinnedItems: pinnedItems,
+            onUnpin: { [weak self] windowID in self?.unpin(windowID: windowID) }
         )
         .environmentObject(themeManager)
     }
@@ -844,6 +855,15 @@ class WindowManager {
 }
 
 // MARK: AppSelectionView
+// A currently-pinned window, for the picker's manage section
+struct PinnedItem: Identifiable {
+    let windowID: CGWindowID
+    let appName: String
+    let icon: NSImage?
+    let title: String
+    var id: CGWindowID { windowID }
+}
+
 // A pinnable standard window of a running app
 struct PinnableWindow {
     let element: AXUIElement
@@ -867,7 +887,10 @@ struct AppSelectionView: View {
     let onPick: (NSRunningApplication, AXUIElement?) -> Void
     let onCancel: () -> Void
     let onOpenSettings: () -> Void
+    let pinnedItems: [PinnedItem]
+    let onUnpin: (CGWindowID) -> Void
 
+    @State private var locallyUnpinned: Set<CGWindowID> = []
     @State private var expandedApp: NSRunningApplication?
     @State private var appWindows: [PinnableWindow] = []
     @State private var windowCounts: [pid_t: Int] = [:]
@@ -932,6 +955,10 @@ struct AppSelectionView: View {
                     windowListView(for: expandedApp)
                 } else {
                     headerView
+
+                    if !visiblePins.isEmpty {
+                        pinnedSection
+                    }
 
                     if filteredApps.isEmpty {
                         emptyStateView
@@ -1040,6 +1067,62 @@ struct AppSelectionView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.17) {
             onCancel()
         }
+    }
+
+    private var visiblePins: [PinnedItem] {
+        pinnedItems.filter { !locallyUnpinned.contains($0.windowID) }
+    }
+
+    // MARK: - Pinned (manage) section — makes the hotkey a full control center
+    // even when the menu bar icon is hidden by the recording indicator
+    private var pinnedSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("PINNED")
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundColor(.secondary)
+                .padding(.leading, 2)
+
+            VStack(spacing: 5) {
+                ForEach(visiblePins) { item in
+                    HStack(spacing: 9) {
+                        if let icon = item.icon {
+                            Image(nsImage: icon).resizable().scaledToFit().frame(width: 22, height: 22)
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(item.appName)
+                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                            Text(item.title)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer(minLength: 6)
+                        Button(action: {
+                            locallyUnpinned.insert(item.windowID)
+                            onUnpin(item.windowID)
+                        }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "pin.slash.fill").font(.system(size: 9, weight: .bold))
+                                Text("Unpin").font(.system(size: 11, weight: .semibold, design: .rounded))
+                            }
+                            .foregroundColor(themeManager.accentColor)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(themeManager.accentColor.opacity(0.14)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Unpin \(item.appName)")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
+                }
+            }
+        }
+        .padding(.bottom, 14)
     }
 
     // MARK: - Header View
