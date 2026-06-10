@@ -13,13 +13,11 @@ class WindowManager {
     private var isPinned: Bool = false
     private var statusItem: NSStatusItem?
     private var pinTimer: Timer?
-    private var lastAppleScriptTime: Date?
     private var settingsWindow: NSWindow?
     private var appSelectionWindow: NSWindow?
     private var unpinNotificationWindow: NSWindow?
     private var pinNotificationWindow: NSWindow?
     private let pinCheckInterval: TimeInterval = 0.5 // Check pinning every 0.5 seconds
-    private let appleScriptThrottleInterval: TimeInterval = 1.0 // Run AppleScript at most once per second
     private let defaults = UserDefaults.standard
     private let themeManager = ThemeManager.shared
 
@@ -106,6 +104,9 @@ class WindowManager {
 
     // Show popup for app selection
     private func showAppSelectionPopup() {
+        // Refresh so apps launched after AlwaysOnTop show up in the list
+        updateRunningApps()
+
         // Close existing app selection window if open
         if let window = appSelectionWindow {
             window.close()
@@ -121,6 +122,7 @@ class WindowManager {
         )
         window.center()
         window.title = "Select App to Pin"
+        window.identifier = NSUserInterfaceItemIdentifier("appSelectionPopup")
         window.level = .floating
         window.isReleasedWhenClosed = false
         window.backgroundColor = .clear // Transparent to allow glass effect
@@ -299,16 +301,8 @@ class WindowManager {
         if let window = getAccessibleWindow(from: axApp) {
             togglePinState(for: window)
             if isPinned {
-                // Save the bundle identifier when pinning
-                if let bundleID = app.bundleIdentifier {
-                    defaults.set(bundleID, forKey: "lastPinnedAppBundleID")
-                    print("Saved pinned app bundle ID: \(bundleID)")
-                }
                 showPinNotification() // Show pin notification for manual pin
             } else {
-                // Clear persisted data when unpinning
-                defaults.removeObject(forKey: "lastPinnedAppBundleID")
-                print("Cleared pinned app bundle ID")
                 showUnpinNotification() // Show unpin notification for manual unpin
             }
         } else {
@@ -492,42 +486,8 @@ class WindowManager {
         }
     }
 
-    // Execute AppleScript to activate app and raise window
-    private func executeAppleScript() {
-        // Throttle AppleScript execution
-        let now = Date()
-        if let lastTime = lastAppleScriptTime, now.timeIntervalSince(lastTime) < appleScriptThrottleInterval {
-            return
-        }
-        lastAppleScriptTime = now
-
-        guard let app = selectedApp, let appName = app.localizedName else {
-            print("AppleScript failed: No selected app")
-            return
-        }
-        let scriptSource = """
-        tell application "\(appName)"
-            activate
-            try
-                set index of window 1 to 1
-            end try
-        end tell
-        """
-        if let appleScript = NSAppleScript(source: scriptSource) {
-            var error: NSDictionary?
-            appleScript.executeAndReturnError(&error)
-            if let error = error {
-                print("AppleScript error: \(error)")
-                statusText = "Warning: Failed to raise window via AppleScript"
-            }
-        } else {
-            print("Failed to create AppleScript")
-            statusText = "Warning: Unable to execute AppleScript"
-        }
-    }
-
     // Start pin timer to enforce pinned state
-    private func startPinTimer(for window: AXUIElement) {
+    private func startPinTimer() {
         stopPinTimer()
         pinTimer = Timer.scheduledTimer(withTimeInterval: pinCheckInterval, repeats: true) { [weak self] _ in
             guard let self = self, self.isPinned, let app = self.selectedApp, let pid = app.processIdentifier as pid_t? else { return }
@@ -538,10 +498,10 @@ class WindowManager {
                 self.updateMenuItems()
                 return
             }
-            // Re-apply high window level and raise window
-            self.setWindowLevel(currentWindow, level: NSWindow.Level.floating.rawValue)
-            // Force app activation via AppleScript
-            self.executeAppleScript()
+            // Raise without activating so keyboard focus stays where the user is working (issue #3)
+            if self.isWindowObscured(currentWindow, ownerPID: pid) {
+                self.raiseWindow(currentWindow)
+            }
         }
     }
 
@@ -553,78 +513,90 @@ class WindowManager {
 
     // Toggle pinning state
     private func togglePinState(for window: AXUIElement) {
-        let newPinnedState = !isPinned
-        if newPinnedState {
+        if !isPinned {
             // Pin
-            setWindowLevel(window, level: NSWindow.Level.floating.rawValue)
+            raiseWindow(window)
             isPinned = true
             statusText = "Status: Pinned"
-            selectedApp?.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
-            startPinTimer(for: window)
+            // Activate once so the pinned window comes forward; the pin timer never activates again
+            selectedApp?.activate(options: [.activateAllWindows])
+            if let bundleID = selectedApp?.bundleIdentifier {
+                defaults.set(bundleID, forKey: "lastPinnedAppBundleID")
+                print("Saved pinned app bundle ID: \(bundleID)")
+            }
+            startPinTimer()
         } else {
             // Unpin
-            setWindowLevel(window, level: NSWindow.Level.normal.rawValue)
             isPinned = false
             statusText = "Status: Unpinned"
+            defaults.removeObject(forKey: "lastPinnedAppBundleID")
             stopPinTimer()
         }
         updateStatusBarItem()
         updateMenuItems()
     }
 
-    // Set window level using Accessibility API with AppleScript fallback
-    private func setWindowLevel(_ window: AXUIElement, level: Int) {
-        // Use a higher window level to ensure the window stays above all others
-        let targetLevel = level == NSWindow.Level.floating.rawValue ? NSWindow.Level.screenSaver.rawValue : NSWindow.Level.normal.rawValue
-
-        // Check if window is already frontmost
-        var isFrontmost: CFTypeRef?
-        let isFrontmostError = AXUIElementCopyAttributeValue(window, kAXFrontmostAttribute as CFString, &isFrontmost)
-        if isFrontmostError == .success, let frontmost = isFrontmost as? Bool, frontmost, targetLevel == NSWindow.Level.screenSaver.rawValue {
-            return // Skip if already frontmost and pinning
-        }
-
-        // Set main attribute to mark as main window when pinning
-        let mainError = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, targetLevel == NSWindow.Level.screenSaver.rawValue ? kCFBooleanTrue : kCFBooleanFalse)
-        if mainError != .success {
-            print("Failed to set main attribute, error: \(mainError)")
-            statusText = "Warning: Pinning may not persist for this app"
-            updateMenuItems()
-        }
-
-        // Explicitly raise the window to the front
+    // Raise a window above others without giving it keyboard focus
+    @discardableResult
+    private func raiseWindow(_ window: AXUIElement) -> Bool {
         let raiseError = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         if raiseError != .success {
             print("Failed to raise window, error: \(raiseError)")
             statusText = "Warning: Unable to bring window to front via Accessibility API"
             updateMenuItems()
-            // Fallback to AppleScript
-            executeAppleScript()
         }
+        return raiseError == .success
+    }
 
-        // Preserve window position and size
-        var position: CFTypeRef?
-        var size: CFTypeRef?
-        let posError = AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position)
-        let sizeError = AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size)
-
-        if posError != .success || sizeError != .success {
-            statusText = "Error: Failed to get window properties"
-            print("Set window level failed: posError=\(posError), sizeError=\(sizeError)")
-            updateMenuItems()
-            return
+    // Window frame in top-left global coordinates via Accessibility
+    private func windowFrame(of window: AXUIElement) -> CGRect? {
+        var positionRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionRef) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let positionValue = positionRef, CFGetTypeID(positionValue) == AXValueGetTypeID(),
+              let sizeValue = sizeRef, CFGetTypeID(sizeValue) == AXValueGetTypeID() else {
+            return nil
         }
+        var position = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &position),
+              AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else {
+            return nil
+        }
+        return CGRect(origin: position, size: size)
+    }
 
-        // Re-apply position and size to simulate level change
-        if let pos = position, let sz = size {
-            let setPosError = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, pos)
-            let setSizeError = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sz)
-            if setPosError != .success || setSizeError != .success {
-                statusText = "Warning: Pinning may not persist for this app"
-                print("Set window level failed: setPosError=\(setPosError), setSizeError=\(setSizeError)")
-                updateMenuItems()
+    // Whether another app's window sits above the pinned window and overlaps it.
+    // CGWindowList is front to back and shares the Accessibility API's top-left coordinates.
+    private func isWindowObscured(_ window: AXUIElement, ownerPID: pid_t) -> Bool {
+        guard let pinnedFrame = windowFrame(of: window) else { return false }
+        guard let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        let ownPID = NSRunningApplication.current.processIdentifier
+        // Inset so adjacent or barely touching windows don't trigger constant re-raising
+        let hitArea = pinnedFrame.insetBy(dx: 2, dy: 2)
+
+        for entry in windowList {
+            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+                  let layer = entry[kCGWindowLayer as String] as? Int,
+                  let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { continue }
+
+            if pid == ownerPID {
+                // Reached the pinned window with nothing overlapping above it
+                if abs(bounds.midX - pinnedFrame.midX) < 5, abs(bounds.midY - pinnedFrame.midY) < 5 {
+                    return false
+                }
+                continue
+            }
+            if layer == 0, pid != ownPID, bounds.intersects(hitArea) {
+                return true
             }
         }
+        // Not on screen (minimized or another Space): don't fight the user by raising it
+        return false
     }
 
     // Setup observer for app termination
@@ -668,6 +640,7 @@ struct AppSelectionView: View {
     @State private var hoveredApp: String?
     @State private var isAppearing = false
     @State private var searchText = ""
+    @State private var keyMonitor: Any?
     @EnvironmentObject private var themeManager: ThemeManager
     @FocusState private var isSearchFocused: Bool
     
@@ -732,13 +705,28 @@ struct AppSelectionView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 isSearchFocused = true
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSView.frameDidChangeNotification)) { _ in
-            // Handle key events using NSEvent
-            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard let key = event.characters else { return event }
-                return handleKeyPress(key: key) ? nil : event
+            // Install a single key monitor for the popup's lifetime. Local monitors are
+            // app-wide, so only handle unmodified keys aimed at this window, and leave
+            // IME composition (marked text) alone.
+            if keyMonitor == nil {
+                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    guard event.window?.identifier?.rawValue == "appSelectionPopup",
+                          event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+                          !((event.window?.firstResponder as? NSTextView)?.hasMarkedText() ?? false) else {
+                        return event
+                    }
+                    return handleKeyPress(keyCode: event.keyCode) ? nil : event
+                }
             }
+        }
+        .onDisappear {
+            if let keyMonitor {
+                NSEvent.removeMonitor(keyMonitor)
+            }
+            keyMonitor = nil
+        }
+        .onChange(of: searchText) { _ in
+            selectedIndex = 0
         }
         .preferredColorScheme(themeManager.themeMode.colorScheme)
     }
@@ -890,35 +878,35 @@ struct AppSelectionView: View {
     }
     
     // MARK: - Helper Methods
-    private func handleKeyPress(key: String) -> Bool {
-        switch key {
-        case "\u{2191}": // Up arrow
+    private func handleKeyPress(keyCode: UInt16) -> Bool {
+        switch keyCode {
+        case 126: // Up arrow
             withAnimation(.easeInOut(duration: 0.15)) {
                 selectedIndex = max(0, selectedIndex - 1)
             }
             return true
-            
-        case "\u{2193}": // Down arrow
+
+        case 125: // Down arrow
             withAnimation(.easeInOut(duration: 0.15)) {
-                selectedIndex = min(filteredApps.count - 1, selectedIndex + 1)
+                selectedIndex = min(max(filteredApps.count - 1, 0), selectedIndex + 1)
             }
             return true
-            
-        case "\r", "\n": // Return or Enter
+
+        case 36, 76: // Return or keypad Enter
             selectCurrentApp()
             return true
-            
-        case "\u{1B}": // Escape
+
+        case 53: // Escape
             onSelect(nil)
             return true
-            
+
         default:
             return false
         }
     }
     
     private func selectCurrentApp() {
-        guard selectedIndex < filteredApps.count else { return }
+        guard filteredApps.indices.contains(selectedIndex) else { return }
         let selectedApp = filteredApps[selectedIndex]
         withAnimation(.easeInOut(duration: 0.2)) {
             onSelect(selectedApp.localizedName)

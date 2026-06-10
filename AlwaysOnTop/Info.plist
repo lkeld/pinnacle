@@ -4,8 +4,6 @@
 <dict>
 	<key>LSUIElement</key>
 	<true/>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>This app needs to control other applications.</string>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>This app needs Accessibility permissions to manage windows.</string>
 	<key>NSPrincipalClass</key>
