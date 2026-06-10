@@ -282,6 +282,10 @@ class WindowManager {
         }
 
         let overlay = PinOverlay()
+        overlay.isPinnedPeer = { [weak self] candidateID in
+            guard candidateID != 0 else { return false }
+            return self?.pins.contains(where: { $0.windowID == candidateID }) ?? false
+        }
         overlay.onActivateTarget = { [weak self, weak pin] in
             guard let pin else { return }
             pin.app.activate(options: [])
@@ -321,7 +325,7 @@ class WindowManager {
         AppSelectionView(
             apps: runningApps,
             pinnedIDs: pinnedWindowIDs,
-            windowsFor: { [weak self] app in self?.standardWindows(for: app) ?? [] },
+            windowsFor: { [weak self] app in self?.standardWindows(for: app) },
             onPick: { [weak self] app, axWindow in
                 self?.pin(app: app, window: axWindow)
                 self?.closePicker()
@@ -369,7 +373,9 @@ class WindowManager {
         window.isReleasedWhenClosed = false
         window.backgroundColor = .clear // Transparent to allow glass effect
 
-        window.contentView = NSHostingView(rootView: makePickerView())
+        let hosting = NSHostingView(rootView: makePickerView())
+        hosting.sizingOptions = [] // the window owns its size; no post-layout jump
+        window.contentView = hosting
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         appSelectionWindow = window
@@ -395,7 +401,10 @@ class WindowManager {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentSize = NSSize(width: 400, height: 480)
-        popover.contentViewController = NSHostingController(rootView: makePickerView())
+        let hosting = NSHostingController(rootView: makePickerView())
+        hosting.sizingOptions = []
+        hosting.preferredContentSize = NSSize(width: 400, height: 480)
+        popover.contentViewController = hosting
 
         guard let button = statusItem?.button else { return }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -453,13 +462,14 @@ class WindowManager {
         print("Updated running apps: \(runningApps.map { $0.localizedName ?? "Unknown" })")
     }
 
-    // Standard (pinnable) windows of an app with their titles, for the picker
-    func standardWindows(for app: NSRunningApplication) -> [PinnableWindow] {
-        guard AXIsProcessTrusted() else { return [] }
+    // Standard (pinnable) windows of an app with their titles, for the picker.
+    // nil means the AX query failed (unknown), distinct from genuinely none.
+    func standardWindows(for app: NSRunningApplication) -> [PinnableWindow]? {
+        guard AXIsProcessTrusted() else { return nil }
         let axApp = AXUIElementCreateApplication(app.processIdentifier)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return [] }
+              let windows = value as? [AXUIElement] else { return nil }
         return windows.compactMap { window in
             var subroleRef: CFTypeRef?
             AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subroleRef)
@@ -677,7 +687,7 @@ class WindowManager {
 
         // Branded chromeless card, same treatment as onboarding
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 620),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -691,9 +701,9 @@ class WindowManager {
         window.isReleasedWhenClosed = false
         window.backgroundColor = .clear
 
-        let contentView = SettingsView()
-            .environmentObject(themeManager) // Pass ThemeManager
-        window.contentView = NSHostingView(rootView: contentView)
+        let hosting = NSHostingView(rootView: SettingsView().environmentObject(themeManager))
+        hosting.sizingOptions = []
+        window.contentView = hosting
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -840,7 +850,7 @@ struct PinnableWindow {
 struct AppSelectionView: View {
     let apps: [NSRunningApplication]
     let pinnedIDs: Set<CGWindowID>
-    let windowsFor: (NSRunningApplication) -> [PinnableWindow]
+    let windowsFor: (NSRunningApplication) -> [PinnableWindow]?
     let onPick: (NSRunningApplication, AXUIElement?) -> Void
     let onCancel: () -> Void
     let onOpenSettings: () -> Void
@@ -920,7 +930,7 @@ struct AppSelectionView: View {
             }
             .padding(20)
         }
-        .frame(width: 400, height: 480)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .opacity(isAppearing ? 1.0 : 0.0)
         .scaleEffect(isAppearing ? 1.0 : 0.95)
         .onAppear {
@@ -936,7 +946,7 @@ struct AppSelectionView: View {
             var counts: [pid_t: Int] = [:]
             var pinned: Set<pid_t> = []
             for app in apps {
-                let windows = windowsFor(app)
+                guard let windows = windowsFor(app) else { continue } // unknown: stays visible
                 counts[app.processIdentifier] = windows.count
                 if windows.contains(where: { pinnedIDs.contains($0.windowID) }) {
                     pinned.insert(app.processIdentifier)
@@ -1224,7 +1234,7 @@ struct AppSelectionView: View {
 
     // Single-window apps pin directly; multi-window apps get a window list
     private func choose(_ app: NSRunningApplication) {
-        let windows = windowsFor(app)
+        let windows = windowsFor(app) ?? []
         if windows.count > 1 {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 expandedApp = app

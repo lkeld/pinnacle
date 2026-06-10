@@ -33,7 +33,7 @@ struct SettingsView: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            LogoMark(width: 56)
+            LogoMark(width: 56, animatesIn: false)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Pinnacle")
                     .font(.system(size: 24, weight: .bold, design: .rounded))

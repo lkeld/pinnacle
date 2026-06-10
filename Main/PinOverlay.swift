@@ -18,6 +18,9 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
     var onTargetGone: (() -> Void)?
     var onActivateTarget: (() -> Void)?
+    // Another pinned window covering this one is not an adversary: standing
+    // down prevents two overlapping pins from ping-ponging their mirrors
+    var isPinnedPeer: ((CGWindowID) -> Bool)?
 
     private var style: Style = .mirror
     private var appName: String?
@@ -339,7 +342,8 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         let hitArea = lastFrame.insetBy(dx: 2, dy: 2)
 
         for entry in list {
-            if let number = entry[kCGWindowNumber as String] as? Int, CGWindowID(number) == targetWindowID {
+            let number = (entry[kCGWindowNumber as String] as? Int).map(CGWindowID.init)
+            if number == targetWindowID {
                 // Target is visible. If its app is frontmost the user clicked
                 // into it: kill capture right away so the system pill clears.
                 let targetFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == targetOwnerPID
@@ -352,6 +356,10 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { continue }
             if bounds.intersects(hitArea) {
+                if let number, isPinnedPeer?(number) == true {
+                    hide()
+                    return
+                }
                 show()
                 return
             }

@@ -433,6 +433,7 @@ struct MintButtonStyle: ButtonStyle {
 // The app icon's plate stack, alive: the mint plate floats gently
 struct LogoMark: View {
     let width: CGFloat
+    var animatesIn: Bool = true
     @State private var floating = false
     @State private var assembled = false
 
@@ -452,7 +453,11 @@ struct LogoMark: View {
         }
         .frame(width: width, height: width * 0.95)
         .onAppear {
-            withAnimation(.spring(response: 0.7, dampingFraction: 0.7).delay(0.15)) {
+            if animatesIn {
+                withAnimation(.spring(response: 0.7, dampingFraction: 0.7).delay(0.15)) {
+                    assembled = true
+                }
+            } else {
                 assembled = true
             }
             withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true).delay(0.9)) {
