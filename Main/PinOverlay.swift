@@ -23,9 +23,8 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         targetOwnerPID = ownerPID
         lastFrame = frame
         createOverlayWindow(frame: frame)
-        Task { await startCapture() }
-        // Track position and occlusion fast enough that covering the real
-        // window swaps the mirror in without a visible gap
+        // Capture starts lazily in show(): a running stream lights up macOS's
+        // screen-recording indicator, so only capture while actually mirroring
         positionTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             self?.trackTarget()
         }
@@ -35,8 +34,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     func stop() {
         positionTimer?.invalidate()
         positionTimer = nil
-        stream?.stopCapture { _ in }
-        stream = nil
+        stopStream()
         overlayWindow?.orderOut(nil)
         overlayWindow = nil
         contentLayer = nil
@@ -48,11 +46,27 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     private func show() {
         guard let window = overlayWindow, !window.isVisible else { return }
         window.orderFrontRegardless()
+        startStreamIfNeeded()
     }
 
     func hide() {
         guard let window = overlayWindow, window.isVisible else { return }
         window.orderOut(nil)
+        stopStream()
+    }
+
+    private var streamActive = false
+
+    private func startStreamIfNeeded() {
+        guard !streamActive else { return }
+        streamActive = true
+        Task { await startCapture() }
+    }
+
+    private func stopStream() {
+        streamActive = false
+        stream?.stopCapture { _ in }
+        stream = nil
     }
 
     private func createOverlayWindow(frame: CGRect) {
@@ -107,6 +121,11 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
             let stream = SCStream(filter: filter, configuration: config, delegate: self)
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
             try await stream.startCapture()
+            // The mirror may have hidden again while capture was spinning up
+            if !streamActive {
+                stream.stopCapture { _ in }
+                return
+            }
             self.stream = stream
             print("PinOverlay: capture started (\(config.width)x\(config.height))")
         } catch {
@@ -194,8 +213,11 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        print("PinOverlay: stream stopped: \(error)")
-        DispatchQueue.main.async { [weak self] in self?.onTargetGone?() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.streamActive else { return } // our own stop, not a failure
+            print("PinOverlay: stream stopped: \(error)")
+            self.onTargetGone?()
+        }
     }
 }
 

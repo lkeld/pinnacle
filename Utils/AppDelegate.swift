@@ -4,6 +4,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowManager: WindowManager?
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        setbuf(stdout, nil) // logs are tiny; unbuffered means they survive a kill
         windowManager = WindowManager()
         windowManager?.showOnboardingIfNeeded()
         print("AppDelegate: WindowManager initialized")
