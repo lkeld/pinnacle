@@ -989,8 +989,8 @@ struct AppSelectionView: View {
                     // NSHostingView is flipped, so its local space matches
                     // SwiftUI's .global space the item frames are reported in
                     let point = hosting.convert(event.locationInWindow, from: nil)
-                    if let hit = itemFrames.first(where: { $0.value.contains(point) })?.key,
-                       hit != selectedIndex {
+                    let hit = itemFrames.first(where: { $0.value.contains(point) })?.key
+                    if let hit, hit != selectedIndex {
                         selectedIndex = hit
                     }
                     return event
@@ -1008,7 +1008,14 @@ struct AppSelectionView: View {
             mouseMonitor = nil
         }
         .onPreferenceChange(ItemFramesKey.self) { frames in
-            itemFrames = frames
+            // A transient relayout can report an empty set; keep the last
+            // good geometry rather than starving the hover hit-testing
+            if !frames.isEmpty {
+                itemFrames = frames
+            }
+        }
+        .onChange(of: expandedApp == nil) { _ in
+            itemFrames = [:]
         }
         .onChange(of: searchText) { _ in
             selectedIndex = 0
@@ -1143,29 +1150,45 @@ struct AppSelectionView: View {
     
     // MARK: - App Grid View
     private var appGridView: some View {
-        ScrollViewReader { proxy in
+        let columns = gridColumns.count
+        let indexed = Array(filteredApps.enumerated())
+        let rows: [[(offset: Int, element: NSRunningApplication)]] = stride(from: 0, to: indexed.count, by: columns).map {
+            Array(indexed[$0..<min($0 + columns, indexed.count)])
+        }
+        // Plain stacks, not LazyVGrid: lazy containers drop their children's
+        // reported frames on re-layout, starving the hover hit-testing
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: gridColumns, spacing: 10) {
-                    ForEach(Array(filteredApps.enumerated()), id: \.element.processIdentifier) { index, app in
-                        if let appName = app.localizedName {
-                            AppItemView(
-                                app: app,
-                                appName: appName,
-                                windowCount: windowCounts[app.processIdentifier] ?? 0,
-                                isPinnedApp: pinnedApps.contains(app.processIdentifier),
-                                isSelected: index == selectedIndex,
-                                themeManager: themeManager,
-                                onTap: {
-                                    selectedIndex = index
-                                    choose(app)
+                VStack(spacing: 10) {
+                    ForEach(rows, id: \.first!.offset) { row in
+                        HStack(alignment: .top, spacing: 10) {
+                            ForEach(row, id: \.offset) { index, app in
+                                if let appName = app.localizedName {
+                                    AppItemView(
+                                        app: app,
+                                        appName: appName,
+                                        windowCount: windowCounts[app.processIdentifier] ?? 0,
+                                        isPinnedApp: pinnedApps.contains(app.processIdentifier),
+                                        isSelected: index == selectedIndex,
+                                        themeManager: themeManager,
+                                        onTap: {
+                                            selectedIndex = index
+                                            choose(app)
+                                        }
+                                    )
+                                    .background(
+                                        GeometryReader { geometry in
+                                            Color.clear.preference(key: ItemFramesKey.self, value: [index: geometry.frame(in: .global)])
+                                        }
+                                    )
+                                    .id(index)
                                 }
-                            )
-                            .background(
-                                GeometryReader { geometry in
-                                    Color.clear.preference(key: ItemFramesKey.self, value: [index: geometry.frame(in: .global)])
+                            }
+                            if row.count < columns {
+                                ForEach(0..<(columns - row.count), id: \.self) { _ in
+                                    Color.clear.frame(maxWidth: .infinity)
                                 }
-                            )
-                            .id(index)
+                            }
                         }
                     }
                 }
