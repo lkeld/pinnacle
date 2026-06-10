@@ -6,7 +6,7 @@
 //
 
 import XCTest
-@testable import AlwaysOnTop
+@testable import Pinnacle
 
 final class AlwaysOnTopTests: XCTestCase {
 

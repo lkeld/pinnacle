@@ -1,0 +1,209 @@
+import Cocoa
+import ScreenCaptureKit
+
+// Floating window that live-mirrors the pinned window via ScreenCaptureKit.
+// Used when raising via the Accessibility API has no effect (macOS 26 accepts
+// kAXRaiseAction but no longer reorders another app's window): we cannot keep
+// the real window on top, but we can keep a mirror of it on top of everything
+// without ever touching keyboard focus.
+final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
+    var onTargetGone: (() -> Void)?
+    var onActivateTarget: (() -> Void)?
+
+    private var overlayWindow: NSWindow?
+    private var contentLayer: CALayer?
+    private var stream: SCStream?
+    private var positionTimer: Timer?
+    private var targetWindowID: CGWindowID = 0
+    private var targetOwnerPID: pid_t = 0
+    private var lastFrame: CGRect = .zero
+
+    func start(windowID: CGWindowID, ownerPID: pid_t, frame: CGRect) {
+        targetWindowID = windowID
+        targetOwnerPID = ownerPID
+        lastFrame = frame
+        createOverlayWindow(frame: frame)
+        Task { await startCapture() }
+        // Track position and occlusion fast enough that covering the real
+        // window swaps the mirror in without a visible gap
+        positionTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            self?.trackTarget()
+        }
+        print("PinOverlay: started for window \(windowID)")
+    }
+
+    func stop() {
+        positionTimer?.invalidate()
+        positionTimer = nil
+        stream?.stopCapture { _ in }
+        stream = nil
+        overlayWindow?.orderOut(nil)
+        overlayWindow = nil
+        contentLayer = nil
+        print("PinOverlay: stopped")
+    }
+
+    // Shown only while the real window is covered; when it is frontmost the
+    // mirror would just sit on top of identical pixels and add capture lag
+    private func show() {
+        guard let window = overlayWindow, !window.isVisible else { return }
+        window.orderFrontRegardless()
+    }
+
+    func hide() {
+        guard let window = overlayWindow, window.isVisible else { return }
+        window.orderOut(nil)
+    }
+
+    private func createOverlayWindow(frame: CGRect) {
+        let window = NSWindow(
+            contentRect: Self.appKitRect(fromCGRect: frame),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.level = .floating
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.fullScreenAuxiliary]
+
+        let view = ClickThroughToTargetView()
+        view.onClick = { [weak self] in self?.onActivateTarget?() }
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 10
+        view.layer?.masksToBounds = true
+        view.layer?.contentsGravity = .resize
+        window.contentView = view
+        contentLayer = view.layer
+
+        overlayWindow = window
+    }
+
+    private func startCapture() async {
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let target = content.windows.first(where: { $0.windowID == targetWindowID }) else {
+                print("PinOverlay: window \(targetWindowID) not found in shareable content")
+                await MainActor.run { self.onTargetGone?() }
+                return
+            }
+
+            let filter = SCContentFilter(desktopIndependentWindow: target)
+            let config = SCStreamConfiguration()
+            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+            config.width = Int(target.frame.width * scale)
+            config.height = Int(target.frame.height * scale)
+            config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+            config.queueDepth = 5
+            config.showsCursor = false
+            config.pixelFormat = kCVPixelFormatType_32BGRA
+            if #available(macOS 14.0, *) {
+                config.ignoreShadowsDisplay = true
+                config.ignoreShadowsSingleWindow = true
+            }
+
+            let stream = SCStream(filter: filter, configuration: config, delegate: self)
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
+            try await stream.startCapture()
+            self.stream = stream
+            print("PinOverlay: capture started (\(config.width)x\(config.height))")
+        } catch {
+            print("PinOverlay: capture failed: \(error)")
+            await MainActor.run { self.onTargetGone?() }
+        }
+    }
+
+    private func trackTarget() {
+        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], targetWindowID) as? [[String: Any]])?.first,
+              let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else {
+            // Window no longer exists; closed windows are gone for good
+            print("PinOverlay: target window disappeared")
+            onTargetGone?()
+            return
+        }
+        updateVisibility()
+        guard frame != lastFrame else { return }
+        let sizeChanged = frame.size != lastFrame.size
+        lastFrame = frame
+        overlayWindow?.setFrame(Self.appKitRect(fromCGRect: frame), display: true)
+        if sizeChanged, let stream {
+            let config = SCStreamConfiguration()
+            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+            config.width = Int(frame.width * scale)
+            config.height = Int(frame.height * scale)
+            config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+            config.queueDepth = 5
+            config.showsCursor = false
+            config.pixelFormat = kCVPixelFormatType_32BGRA
+            stream.updateConfiguration(config) { error in
+                if let error { print("PinOverlay: resize reconfigure failed: \(error)") }
+            }
+        }
+    }
+
+    // Mirror only while another app's window covers the target; the window
+    // list is front to back, so whichever we meet first decides
+    private func updateVisibility() {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
+        let ownPID = NSRunningApplication.current.processIdentifier
+        let hitArea = lastFrame.insetBy(dx: 2, dy: 2)
+
+        for entry in list {
+            if let number = entry[kCGWindowNumber as String] as? Int, CGWindowID(number) == targetWindowID {
+                hide() // target on top: the real window is visible
+                return
+            }
+            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+                  pid != ownPID, pid != targetOwnerPID,
+                  let layer = entry[kCGWindowLayer as String] as? Int, layer == 0,
+                  let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { continue }
+            if bounds.intersects(hitArea) {
+                show()
+                return
+            }
+        }
+        hide() // target not on screen (minimized or another Space)
+    }
+
+    // CGWindow coordinates are top-left relative to the primary display;
+    // AppKit's are bottom-left relative to the same display
+    private static func appKitRect(fromCGRect frame: CGRect) -> NSRect {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        return NSRect(
+            x: frame.origin.x,
+            y: primaryHeight - frame.origin.y - frame.height,
+            width: frame.width,
+            height: frame.height
+        )
+    }
+
+    // MARK: - SCStreamOutput
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let status = attachments.first?[.status] as? Int,
+              status == SCFrameStatus.complete.rawValue,
+              let pixelBuffer = sampleBuffer.imageBuffer,
+              let surface = CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue() else { return }
+        contentLayer?.contents = surface
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        print("PinOverlay: stream stopped: \(error)")
+        DispatchQueue.main.async { [weak self] in self?.onTargetGone?() }
+    }
+}
+
+// Clicking the mirror focuses the real window instead of whatever sits under it
+private final class ClickThroughToTargetView: NSView {
+    var onClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?()
+    }
+}

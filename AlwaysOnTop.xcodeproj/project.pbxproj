@@ -15,6 +15,7 @@
 		82B73E7E2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E7D2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift */; };
 		82B73E802DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E7F2DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift */; };
 		82B73E912DEAE10500920F32 /* WindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E8C2DEAE10500920F32 /* WindowManager.swift */; };
+		AA00000000000000000000B2 /* PinOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000F2 /* PinOverlay.swift */; };
 		82B73E922DEAE10500920F32 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E8D2DEAE10500920F32 /* Constants.swift */; };
 		82B73E932DEAE10500920F32 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E8E2DEAE10500920F32 /* AppDelegate.swift */; };
 		82B73E942DEAE10500920F32 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E8F2DEAE10500920F32 /* SettingsView.swift */; };
@@ -53,6 +54,7 @@
 		82B73E7D2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopUITests.swift; sourceTree = "<group>"; };
 		82B73E7F2DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopUITestsLaunchTests.swift; sourceTree = "<group>"; };
 		82B73E8C2DEAE10500920F32 /* WindowManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WindowManager.swift; sourceTree = "<group>"; };
+		AA00000000000000000000F2 /* PinOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinOverlay.swift; sourceTree = "<group>"; };
 		82B73E8D2DEAE10500920F32 /* Constants.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = "<group>"; };
 		82B73E8E2DEAE10500920F32 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		82B73E8F2DEAE10500920F32 /* SettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -102,6 +104,7 @@
 			children = (
 				82B73E8F2DEAE10500920F32 /* SettingsView.swift */,
 				82B73E8C2DEAE10500920F32 /* WindowManager.swift */,
+				AA00000000000000000000F2 /* PinOverlay.swift */,
 			);
 			path = Main;
 			sourceTree = "<group>";
@@ -306,6 +309,7 @@
 			files = (
 				82B73E622DEAE0E900920F32 /* AlwaysOnTopApp.swift in Sources */,
 				82B73E912DEAE10500920F32 /* WindowManager.swift in Sources */,
+				AA00000000000000000000B2 /* PinOverlay.swift in Sources */,
 				82B73E942DEAE10500920F32 /* SettingsView.swift in Sources */,
 				82B73E932DEAE10500920F32 /* AppDelegate.swift in Sources */,
 				82B73E922DEAE10500920F32 /* Constants.swift in Sources */,
@@ -482,7 +486,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AlwaysOnTop/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = AlwaysOnTop;
+				INFOPLIST_KEY_CFBundleDisplayName = Pinnacle;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -491,8 +495,8 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.itsabhishekolkha.AlwaysOnTop;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.lkeld.Pinnacle;
+				PRODUCT_NAME = Pinnacle;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -515,7 +519,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AlwaysOnTop/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = AlwaysOnTop;
+				INFOPLIST_KEY_CFBundleDisplayName = Pinnacle;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -524,8 +528,8 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.itsabhishekolkha.AlwaysOnTop;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.lkeld.Pinnacle;
+				PRODUCT_NAME = Pinnacle;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -542,11 +546,11 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 13.7;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.itsabhishekolkha.AlwaysOnTopTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lkeld.PinnacleTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AlwaysOnTop.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AlwaysOnTop";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Pinnacle.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Pinnacle";
 			};
 			name = Debug;
 		};
@@ -561,11 +565,11 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 13.7;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.itsabhishekolkha.AlwaysOnTopTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lkeld.PinnacleTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AlwaysOnTop.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AlwaysOnTop";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Pinnacle.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Pinnacle";
 			};
 			name = Release;
 		};
@@ -578,7 +582,7 @@
 				DEVELOPMENT_TEAM = DWT438F777;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.itsabhishekolkha.AlwaysOnTopUITests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lkeld.PinnacleUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
@@ -595,7 +599,7 @@
 				DEVELOPMENT_TEAM = DWT438F777;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.itsabhishekolkha.AlwaysOnTopUITests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lkeld.PinnacleUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;

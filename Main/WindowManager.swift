@@ -4,6 +4,11 @@ import SwiftUI
 import KeyboardShortcuts
 import ServiceManagement
 
+// Private but long-stable AX-to-window-server bridge; the only way to get the
+// CGWindowID that ScreenCaptureKit needs from an AXUIElement
+@_silgen_name("_AXUIElementGetWindow")
+func _AXUIElementGetWindow(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
+
 class WindowManager {
     var runningApps: [NSRunningApplication] = []
     var selectedAppName: String?
@@ -20,6 +25,9 @@ class WindowManager {
     private let pinCheckInterval: TimeInterval = 0.5 // Check pinning every 0.5 seconds
     private let defaults = UserDefaults.standard
     private let themeManager = ThemeManager.shared
+    private var pinOverlay: PinOverlay?
+    private var ineffectiveRaises = 0
+    private var requestedScreenCapture = false
 
     init() {
         print("WindowManager initialized")
@@ -346,7 +354,7 @@ class WindowManager {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem?.button {
             // Use a premium-looking system symbol for the status bar item
-            let systemIcon = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "AlwaysOnTop")
+            let systemIcon = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinnacle")
             systemIcon?.isTemplate = true // Allows the icon to respect the system's dark/light mode
             systemIcon?.size = NSSize(width: 18, height: 18) // Set the size of the icon
             button.image = systemIcon
@@ -443,7 +451,7 @@ class WindowManager {
             defer: false
         )
         window.center()
-        window.title = "AlwaysOnTop Settings"
+        window.title = "Pinnacle Settings"
         window.level = .normal
         window.isReleasedWhenClosed = false
 
@@ -480,7 +488,7 @@ class WindowManager {
     private func updateStatusBarItem() {
         if let button = statusItem?.button {
             button.title = selectedApp != nil ? "\(selectedApp!.localizedName ?? "App") (\(isPinned ? "Pinned" : "Unpinned"))" : ""
-            button.image = NSImage(systemSymbolName: isPinned ? "pin.fill" : "pin", accessibilityDescription: "AlwaysOnTop")
+            button.image = NSImage(systemSymbolName: isPinned ? "pin.fill" : "pin", accessibilityDescription: "Pinnacle")
         } else {
             print("Cannot update status bar item: button is nil")
         }
@@ -501,6 +509,15 @@ class WindowManager {
             // Raise without activating so keyboard focus stays where the user is working (issue #3)
             if self.isWindowObscured(currentWindow, ownerPID: pid) {
                 self.raiseWindow(currentWindow)
+                // macOS 26 accepts the raise but does nothing: still obscured
+                // next tick. After a few of those, switch to mirroring for good.
+                self.ineffectiveRaises += 1
+                if self.ineffectiveRaises >= 3 {
+                    self.defaults.set(true, forKey: "raiseIneffective")
+                    self.startOverlayFallback(for: currentWindow, ownerPID: pid)
+                }
+            } else {
+                self.ineffectiveRaises = 0
             }
         }
     }
@@ -524,14 +541,75 @@ class WindowManager {
                 defaults.set(bundleID, forKey: "lastPinnedAppBundleID")
                 print("Saved pinned app bundle ID: \(bundleID)")
             }
-            startPinTimer()
+            // Once this system has proven raises are ignored, mirror immediately
+            if defaults.bool(forKey: "raiseIneffective"), let pid = selectedApp?.processIdentifier {
+                startOverlayFallback(for: window, ownerPID: pid)
+            }
+            if pinOverlay == nil {
+                startPinTimer()
+            }
         } else {
             // Unpin
             isPinned = false
             statusText = "Status: Unpinned"
             defaults.removeObject(forKey: "lastPinnedAppBundleID")
             stopPinTimer()
+            pinOverlay?.stop()
+            pinOverlay = nil
+            ineffectiveRaises = 0
         }
+        updateStatusBarItem()
+        updateMenuItems()
+    }
+
+    // Last resort when raising has no effect (macOS 26): mirror the pinned
+    // window in a floating overlay we own. Needs Screen Recording permission.
+    private func startOverlayFallback(for window: AXUIElement, ownerPID: pid_t) {
+        guard pinOverlay == nil else { return }
+
+        guard CGPreflightScreenCaptureAccess() else {
+            if !requestedScreenCapture {
+                requestedScreenCapture = true
+                print("Overlay fallback: requesting Screen Recording permission")
+                CGRequestScreenCaptureAccess()
+                statusText = "Grant Screen Recording, then relaunch Pinnacle"
+                updateMenuItems()
+            }
+            return
+        }
+
+        var windowID: CGWindowID = 0
+        guard _AXUIElementGetWindow(window, &windowID) == .success, windowID != 0,
+              let frame = windowFrame(of: window) else {
+            statusText = "Error: Cannot mirror this window"
+            print("Overlay fallback failed: no window ID")
+            updateMenuItems()
+            return
+        }
+
+        let overlay = PinOverlay()
+        overlay.onActivateTarget = { [weak self] in
+            guard let self, let app = self.selectedApp else { return }
+            app.activate(options: [])
+            self.pinOverlay?.hide()
+        }
+        overlay.onTargetGone = { [weak self] in
+            guard let self, self.isPinned else { return }
+            print("Overlay fallback: target window gone, unpinning")
+            self.pinOverlay?.stop()
+            self.pinOverlay = nil
+            self.isPinned = false
+            self.statusText = "Pinned window closed"
+            self.defaults.removeObject(forKey: "lastPinnedAppBundleID")
+            self.stopPinTimer()
+            self.updateStatusBarItem()
+            self.updateMenuItems()
+        }
+        overlay.start(windowID: windowID, ownerPID: ownerPID, frame: frame)
+        pinOverlay = overlay
+        stopPinTimer() // the overlay tracks and shows itself; nothing left to enforce
+        statusText = "Status: Pinned (mirrored)"
+        print("Overlay fallback engaged for window \(windowID)")
         updateStatusBarItem()
         updateMenuItems()
     }
@@ -615,6 +693,9 @@ class WindowManager {
             self.statusText = "Selected app terminated."
             self.defaults.removeObject(forKey: "lastPinnedAppBundleID")
             self.stopPinTimer()
+            self.pinOverlay?.stop()
+            self.pinOverlay = nil
+            self.ineffectiveRaises = 0
             self.updateStatusBarItem()
             self.updateMenuItems()
             print("App terminated: \(terminatedApp.localizedName ?? "Unknown")")
@@ -623,6 +704,7 @@ class WindowManager {
 
     deinit {
         stopPinTimer()
+        pinOverlay?.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         settingsWindow?.close()
         appSelectionWindow?.close()

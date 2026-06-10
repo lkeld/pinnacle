@@ -1,6 +1,6 @@
 import XCTest
 import SwiftUI
-@testable import AlwaysOnTop
+@testable import Pinnacle
 
 @MainActor
 final class SettingsRenderTests: XCTestCase {

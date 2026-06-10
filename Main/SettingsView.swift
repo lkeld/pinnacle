@@ -17,7 +17,7 @@ struct SettingsView: View {
     private func generalTabView() -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
-                headerSection(title: "General Settings", subtitle: "Customize your AlwaysOnTop experience")
+                headerSection(title: "General Settings", subtitle: "Customize your Pinnacle experience")
                 
                 VStack(spacing: 20) {
                     startupSection()
@@ -58,7 +58,7 @@ struct SettingsView: View {
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.primary)
                         
-                        Text("Automatically start AlwaysOnTop when you log in")
+                        Text("Automatically start Pinnacle when you log in")
                             .font(.system(size: 13))
                             .foregroundColor(.secondary)
                     }
@@ -70,7 +70,7 @@ struct SettingsView: View {
                         .accentColor(themeManager.accentColor)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Launch AlwaysOnTop at login")
+                .accessibilityLabel("Launch Pinnacle at login")
             }
         }
     }

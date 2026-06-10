@@ -23,7 +23,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if !accessEnabled {
             let alert = NSAlert()
             alert.messageText = "Accessibility Permissions Required"
-            alert.informativeText = "Please enable Accessibility permissions for AlwaysOnTop in System Settings > Privacy & Security > Accessibility."
+            alert.informativeText = "Please enable Accessibility permissions for Pinnacle in System Settings > Privacy & Security > Accessibility."
             alert.alertStyle = .warning
             alert.addButton(withTitle: "OK")
             alert.runModal()
