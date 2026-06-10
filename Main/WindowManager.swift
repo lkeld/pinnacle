@@ -27,6 +27,11 @@ final class Pin {
     }
 }
 
+// Borderless windows refuse key status by default; the picker needs it for typing
+final class PickerWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+
 class WindowManager {
     var runningApps: [NSRunningApplication] = []
     var statusText: String = "Nothing pinned"
@@ -356,26 +361,26 @@ class WindowManager {
         updateRunningApps()
         closePicker()
 
-        // Chromeless glass card sized to the settled layout so it doesn't
-        // visibly resize after SwiftUI lays out
-        let window = NSWindow(
+        // Borderless: a titlebar (even hidden) insets the safe area, which
+        // skews hover tracking inside the scroll view; the glass card draws
+        // its own chrome anyway
+        let window = PickerWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 480),
-            styleMask: [.titled, .fullSizeContentView],
+            styleMask: [.borderless],
             backing: .buffered,
             defer: false
         )
         window.center()
         window.title = "Pin a Window"
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
         window.identifier = NSUserInterfaceItemIdentifier("appSelectionPopup")
         window.level = .floating
         window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.hasShadow = true
+        window.isMovableByWindowBackground = true
         window.backgroundColor = .clear // Transparent to allow glass effect
 
-        let hosting = NSHostingView(rootView: makePickerView())
-        hosting.sizingOptions = [] // the window owns its size; no post-layout jump
-        window.contentView = hosting
+        window.contentView = NSHostingView(rootView: makePickerView())
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         appSelectionWindow = window
@@ -401,10 +406,7 @@ class WindowManager {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentSize = NSSize(width: 400, height: 480)
-        let hosting = NSHostingController(rootView: makePickerView())
-        hosting.sizingOptions = []
-        hosting.preferredContentSize = NSSize(width: 400, height: 480)
-        popover.contentViewController = hosting
+        popover.contentViewController = NSHostingController(rootView: makePickerView())
 
         guard let button = statusItem?.button else { return }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -930,7 +932,7 @@ struct AppSelectionView: View {
             }
             .padding(20)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: 400, height: 480)
         .opacity(isAppearing ? 1.0 : 0.0)
         .scaleEffect(isAppearing ? 1.0 : 0.95)
         .onAppear {
