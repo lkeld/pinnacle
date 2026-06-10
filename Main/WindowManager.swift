@@ -894,7 +894,7 @@ struct AppSelectionView: View {
     @State private var expandedApp: NSRunningApplication?
     @State private var appWindows: [PinnableWindow] = []
     @State private var windowCounts: [pid_t: Int] = [:]
-    @State private var pinnedApps: Set<pid_t> = []
+    @State private var appWindowIDs: [pid_t: Set<CGWindowID>] = [:]
     @State private var windowPreviews: [CGWindowID: NSImage] = [:]
     @State private var dismissing = false
     @State private var selectedIndex: Int = 0
@@ -915,8 +915,8 @@ struct AppSelectionView: View {
             visible = visible.filter { $0.localizedName?.localizedCaseInsensitiveContains(searchText) ?? false }
         }
         // Pinned apps lead, so shortcut-then-Return reaches them fastest
-        return visible.filter { pinnedApps.contains($0.processIdentifier) }
-            + visible.filter { !pinnedApps.contains($0.processIdentifier) }
+        return visible.filter { appIsPinned($0.processIdentifier) }
+            + visible.filter { !appIsPinned($0.processIdentifier) }
     }
     
     private var gridColumns: [GridItem] {
@@ -985,16 +985,14 @@ struct AppSelectionView: View {
             // One AX round-trip per app: window counts for badges, zero-window
             // filtering, and which apps hold a pin
             var counts: [pid_t: Int] = [:]
-            var pinned: Set<pid_t> = []
+            var ids: [pid_t: Set<CGWindowID>] = [:]
             for app in apps {
                 guard let windows = windowsFor(app) else { continue } // unknown: stays visible
                 counts[app.processIdentifier] = windows.count
-                if windows.contains(where: { pinnedIDs.contains($0.windowID) }) {
-                    pinned.insert(app.processIdentifier)
-                }
+                ids[app.processIdentifier] = Set(windows.map(\.windowID))
             }
             windowCounts = counts
-            pinnedApps = pinned
+            appWindowIDs = ids
             // Install a single key monitor for the popup's lifetime. Local monitors are
             // app-wide, so only handle unmodified keys aimed at this window, and leave
             // IME composition (marked text) alone.
@@ -1071,6 +1069,15 @@ struct AppSelectionView: View {
 
     private var visiblePins: [PinnedItem] {
         pinnedItems.filter { !locallyUnpinned.contains($0.windowID) }
+    }
+
+    private var effectivePinnedIDs: Set<CGWindowID> {
+        pinnedIDs.subtracting(locallyUnpinned)
+    }
+
+    private func appIsPinned(_ pid: pid_t) -> Bool {
+        guard let ids = appWindowIDs[pid] else { return false }
+        return !ids.isDisjoint(with: effectivePinnedIDs)
     }
 
     // MARK: - Pinned (manage) section — makes the hotkey a full control center
@@ -1251,7 +1258,7 @@ struct AppSelectionView: View {
                                         app: app,
                                         appName: appName,
                                         windowCount: windowCounts[app.processIdentifier] ?? 0,
-                                        isPinnedApp: pinnedApps.contains(app.processIdentifier),
+                                        isPinnedApp: appIsPinned(app.processIdentifier),
                                         isSelected: index == selectedIndex,
                                         themeManager: themeManager,
                                         onTap: {
@@ -1494,7 +1501,7 @@ struct AppSelectionView: View {
                                             .lineLimit(1)
                                             .truncationMode(.middle)
                                         Spacer()
-                                        if pinnedIDs.contains(window.windowID) {
+                                        if effectivePinnedIDs.contains(window.windowID) {
                                             Text("Pinned")
                                                 .font(.system(size: 10, weight: .semibold, design: .rounded))
                                                 .foregroundColor(Color(hex: "#0B241E") ?? .black)

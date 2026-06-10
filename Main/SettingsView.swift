@@ -55,7 +55,7 @@ struct SettingsView: View {
                     key: "snapshot",
                     icon: "camera.viewfinder",
                     title: "Live Snapshot",
-                    detail: "Refreshes a few times a second from periodic screenshots. No menu-bar recording pill — only the brief Control Center indicator, like AltTab. Recommended."
+                    detail: "Refreshes a few times a second from periodic screenshots. No menu-bar recording pill — only the brief Control Center indicator. Recommended."
                 )
                 styleRow(
                     key: "mirror",
