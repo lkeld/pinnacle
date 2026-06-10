@@ -63,13 +63,12 @@ For AlwaysOnTop to manage windows, you need to grant Accessibility permissions:
 
 ### Quick Start
 1. **Launch AlwaysOnTop** - It will appear in your menu bar with a pin icon
-2. **Now open preference using the menubar icon"
-3. **Press the keyboard shortcut** (default: `ctrl + Z`) or (`ctrl + A`) to open app selection now close the preperence.
-4. **Choose an app** press the shortcut and the popup interface will apear clik on any app
-5. **Selected app window is now pinned!** It will stay on top of all other windows
-6. **Unpin** press the press the shortcut again and the app will be unpinned.
-7. **Note** suppose you opened the popup and dont want to pin any app then simply use the same shortcut to dismiss it.
-8. **Persist Last Pinned App**: Toggle whether to remember pinned windows across app restarts
+2. **Press the keyboard shortcut** (default: `ctrl + option + Z`) and the app selection popup will appear. You can change the shortcut anytime in Preferences via the menu bar icon
+3. **Choose an app** - click on any app in the popup (or use the arrow keys and Return)
+4. **Selected app window is now pinned!** It will stay on top of all other windows
+5. **Unpin** - press the shortcut again and the app will be unpinned
+6. **Note** - if you opened the popup and don't want to pin any app, use the same shortcut to dismiss it
+7. **Persist Last Pinned App**: Toggle whether to remember pinned windows across app restarts
 
 ### Menu Bar Actions
 - **Select Application**: Choose which app to pin from a submenu
