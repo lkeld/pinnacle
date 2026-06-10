@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build, sign, notarize, and package Pinnacle for distribution.
+# Build, sign, notarise, and package Pinnacle for distribution.
 #
 # One-time setup (see README):
 #   1. Install your "Developer ID Application" certificate (Xcode > Settings > Accounts).
@@ -40,7 +40,7 @@ echo "==> Verifying signature"
 codesign --verify --deep --strict --verbose=2 "$APP"
 codesign -dvv "$APP" 2>&1 | grep -E "Authority|flags|TeamIdentifier"
 
-echo "==> Notarizing the app (so its ticket is stapled and works offline)"
+echo "==> Notarising the app (so its ticket is stapled and works offline)"
 APP_ZIP="$BUILD/$APP_NAME.zip"
 ditto -c -k --keepParent "$APP" "$APP_ZIP"
 xcrun notarytool submit "$APP_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
@@ -56,7 +56,7 @@ ln -s /Applications "$STAGING/Applications"
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGING"
 
-echo "==> Signing, notarizing, and stapling the DMG"
+echo "==> Signing, notarising, and stapling the DMG"
 codesign --force --sign "$SIGN_ID" --timestamp "$DMG"
 xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
 xcrun stapler staple "$DMG"

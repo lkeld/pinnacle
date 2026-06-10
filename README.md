@@ -61,7 +61,7 @@ macOS shows a recording indicator whenever an app reads another window's pixels 
 
 ### [Download Pinnacle&nbsp;&nbsp;→](https://github.com/lkeld/pinnacle/releases/latest)
 
-Signed and notarized.
+Signed and notarised.
 
 <br>
 

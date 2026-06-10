@@ -153,9 +153,9 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Behavior
+    // MARK: - Behaviour
     private var behaviorCard: some View {
-        card(icon: "gearshape.2", title: "Behavior") {
+        card(icon: "gearshape.2", title: "Behaviour") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Restore last pin")

@@ -370,7 +370,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
         guard let frame = targetBounds else {
             // Off screen: one extra query distinguishes a closed window (gone)
-            // from a minimized one (still pinned, overlay just hidden)
+            // from a minimised one (still pinned, overlay just hidden)
             let stillExists = !((CGWindowListCopyWindowInfo([.optionIncludingWindow], targetWindowID) as? [[String: Any]])?.isEmpty ?? true)
             if stillExists {
                 hide(keepWarm: false)

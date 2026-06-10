@@ -171,7 +171,7 @@ class WindowManager {
         _AXUIElementGetWindow(window, &windowID)
         if windowID != 0 { return windowID }
         // No onScreenOnly here: the purpose is ID discovery, and the window
-        // may be minimized or on another Space at pin time
+        // may be minimised or on another Space at pin time
         guard let frame = windowFrame(of: window),
               let list = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return 0
@@ -815,7 +815,7 @@ class WindowManager {
                 return true
             }
         }
-        // Not on screen (minimized or another Space): don't fight the user by raising it
+        // Not on screen (minimised or another Space): don't fight the user by raising it
         return false
     }
 
@@ -1090,7 +1090,7 @@ struct AppSelectionView: View {
         return !ids.isDisjoint(with: effectivePinnedIDs)
     }
 
-    // MARK: - Pinned (manage) section — makes the hotkey a full control center
+    // MARK: - Pinned (manage) section — makes the hotkey a full control centre
     // even when the menu bar icon is hidden by the recording indicator
     private var pinnedSection: some View {
         VStack(alignment: .leading, spacing: 6) {

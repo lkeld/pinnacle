@@ -7,7 +7,7 @@ enum ThemeMode: String, CaseIterable {
     case system = "System"
 }
 
-// Struct for accent color definitions
+// Struct for accent colour definitions
 struct Colors {
     static let accentColors: [(name: String, hex: String)] = [
         ("Pinnacle Mint", "#30C893"),
@@ -29,7 +29,7 @@ struct Colors {
     ]
 }
 
-// Singleton to manage theme and accent color preferences
+// Singleton to manage theme and accent colour preferences
 class ThemeManager: ObservableObject {
     static let shared = ThemeManager()
 
@@ -48,12 +48,12 @@ class ThemeManager: ObservableObject {
     }
 
     private init() {
-        // Sync @Published properties with @AppStorage values after initialization
+        // Sync @Published properties with @AppStorage values after initialisation
         self.selectedAccentColorHex = accentColorStorage
         self.selectedThemeMode = ThemeMode(rawValue: selectedThemeModeRaw) ?? .system
     }
 
-    // Get current accent color as Color
+    // Get current accent colour as Color
     var accentColor: Color {
         Color(hex: selectedAccentColorHex) ?? Color(hex: Colors.accentColors[0].hex)!
     }
@@ -63,7 +63,7 @@ class ThemeManager: ObservableObject {
         selectedThemeMode
     }
 
-    // Set accent color
+    // Set accent colour
     func setAccentColor(hex: String) {
         selectedAccentColorHex = hex
     }
