@@ -36,6 +36,9 @@ class WindowManager {
 
     init() {
         print("WindowManager initialized, AX trusted: \(AXIsProcessTrusted())")
+        if defaults.string(forKey: "pinStyle") == nil, defaults.bool(forKey: "ghostPinMode") {
+            defaults.set("ghost", forKey: "pinStyle")
+        }
         setupStatusBarItem()
         setupAppTerminationObserver()
         updateRunningApps()
@@ -197,7 +200,11 @@ class WindowManager {
                 self?.pin(app: app, window: axWindow)
                 self?.closePicker()
             },
-            onCancel: { [weak self] in self?.closePicker() }
+            onCancel: { [weak self] in self?.closePicker() },
+            onOpenSettings: { [weak self] in
+                self?.closePicker()
+                self?.openSettingsWindow()
+            }
         )
         .environmentObject(themeManager) // Pass ThemeManager to the view
 
@@ -227,7 +234,11 @@ class WindowManager {
                 self?.pin(app: app, window: axWindow)
                 self?.closePicker()
             },
-            onCancel: { [weak self] in self?.closePicker() }
+            onCancel: { [weak self] in self?.closePicker() },
+            onOpenSettings: { [weak self] in
+                self?.closePicker()
+                self?.openSettingsWindow()
+            }
         )
         .environmentObject(themeManager)
         popover.contentViewController = NSHostingController(rootView: contentView)
@@ -574,24 +585,28 @@ class WindowManager {
     }
 
     // Open settings window
-    @objc private func openSettingsWindow() {
+    @objc func openSettingsWindow() {
         // Close existing settings window if open
         if let window = settingsWindow {
             window.close()
             settingsWindow = nil
         }
 
-        // Create new window
+        // Branded chromeless card, same treatment as onboarding
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 700),
+            styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.center()
         window.title = "Pinnacle Settings"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
         window.level = .normal
         window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear
 
         // Set up SwiftUI content
         let contentView = SettingsView()
@@ -712,9 +727,11 @@ class WindowManager {
     private func startOverlayFallback(for window: AXUIElement, ownerPID: pid_t) {
         guard pinOverlay == nil else { return }
 
-        // Ghost pins draw a placeholder card instead of mirroring pixels:
-        // works without Screen Recording and never lights the capture pill
-        let ghost = defaults.bool(forKey: "ghostPinMode")
+        // Ghost pins draw a name chip (no Screen Recording, no capture pill);
+        // snapshot pins show a one-shot still (capture for an instant only)
+        let styleKey = defaults.string(forKey: "pinStyle")
+            ?? (defaults.bool(forKey: "ghostPinMode") ? "ghost" : "mirror")
+        let ghost = styleKey == "ghost"
 
         if !ghost {
             guard CGPreflightScreenCaptureAccess() else {
@@ -758,12 +775,18 @@ class WindowManager {
             self.updateStatusBarItem()
             self.updateMenuItems()
         }
+        var style: PinOverlay.Style = .mirror
+        if ghost {
+            style = .ghost
+        } else if styleKey == "snapshot", #available(macOS 14.0, *) {
+            style = .snapshot
+        }
         overlay.start(windowID: windowID, ownerPID: ownerPID, frame: frame,
-                      style: ghost ? .ghost : .mirror, appName: selectedApp?.localizedName, appIcon: selectedApp?.icon)
+                      style: style, appName: selectedApp?.localizedName, appIcon: selectedApp?.icon)
         pinOverlay = overlay
         stopPinTimer() // the overlay tracks and shows itself; nothing left to enforce
-        statusText = ghost ? "Status: Pinned (ghost)" : "Status: Pinned (mirrored)"
-        print("Overlay fallback engaged for window \(windowID), ghost: \(ghost)")
+        statusText = "Status: Pinned (\(styleKey))"
+        print("Overlay fallback engaged for window \(windowID), style: \(styleKey)")
         updateStatusBarItem()
         updateMenuItems()
     }
@@ -880,6 +903,7 @@ struct AppSelectionView: View {
     let windowsFor: (NSRunningApplication) -> [PinnableWindow]
     let onPick: (NSRunningApplication, AXUIElement?) -> Void
     let onCancel: () -> Void
+    let onOpenSettings: () -> Void
 
     @State private var expandedApp: NSRunningApplication?
     @State private var appWindows: [PinnableWindow] = []
@@ -1014,6 +1038,16 @@ struct AppSelectionView: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(themeManager.accentColor.opacity(0.13)))
+
+                Button(action: onOpenSettings) {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .frame(width: 25, height: 25)
+                        .background(Circle().fill(Color.white.opacity(0.07)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open settings")
             }
             
             // Search bar

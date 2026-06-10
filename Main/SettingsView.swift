@@ -4,290 +4,276 @@ import LaunchAtLogin
 
 struct SettingsView: View {
     @AppStorage("isAppPersistenceEnabled") private var isAppPersistenceEnabled: Bool = false
-    @AppStorage("ghostPinMode") private var ghostPinMode: Bool = false
+    @AppStorage("pinStyle") private var pinStyle: String = "mirror"
     @StateObject private var themeManager = ThemeManager.shared
 
+    private let mint = Color(hex: "#58E5AF") ?? .green
+
     var body: some View {
-        generalTabView()
-            .frame(minWidth: 480, minHeight: 400)
-            .background(Color(NSColor.windowBackgroundColor))
-            .preferredColorScheme(themeManager.themeMode.colorScheme)
-    }
+        ZStack {
+            LinearGradient(
+                gradient: Gradient(colors: [Color(hex: "#1A5244")!, Color(hex: "#0B241E")!]),
+                startPoint: .topTrailing,
+                endPoint: .bottomLeading
+            )
+            .ignoresSafeArea()
 
-    // MARK: - General Tab
-    private func generalTabView() -> some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
-                headerSection(title: "General Settings", subtitle: "Customize your Pinnacle experience")
-                
-                VStack(spacing: 20) {
-                    startupSection()
-                    shortcutsSection()
-                    behaviorSection()
-                    appearanceSection()
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    pinStyleCard
+                    shortcutCard
+                    startupCard
+                    behaviorCard
+                    appearanceCard
                 }
-                
-                Spacer(minLength: 20)
+                .padding(24)
             }
-            .padding(28)
+        }
+        .frame(width: 540, height: 700)
+        .preferredColorScheme(.dark)
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            LogoMark(width: 56)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Pinnacle")
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                Text("Settings · v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
+                    .font(.system(size: 12))
+                    .foregroundColor(.white.opacity(0.5))
+            }
+            Spacer()
+        }
+        .padding(.bottom, 6)
+    }
+
+    // MARK: - Pin style
+    private var pinStyleCard: some View {
+        card(icon: "square.3.layers.3d.top.filled", title: "Pin Style") {
+            VStack(spacing: 8) {
+                styleRow(
+                    key: "mirror",
+                    icon: "play.rectangle.on.rectangle",
+                    title: "Live Mirror",
+                    detail: "Covered windows show a live view. macOS shows its capture indicator while the mirror is visible."
+                )
+                styleRow(
+                    key: "snapshot",
+                    icon: "camera.viewfinder",
+                    title: "Snapshot",
+                    detail: "Covered windows show a still image taken the moment they're covered. Capture lasts an instant, so no indicator lingers."
+                )
+                styleRow(
+                    key: "ghost",
+                    icon: "rectangle.dashed",
+                    title: "Ghost Chip",
+                    detail: "Covered windows show a small name card. No Screen Recording at all."
+                )
+                Text("Applies to the next pin.")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.35))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
+    private func styleRow(key: String, icon: String, title: String, detail: String) -> some View {
+        let selected = pinStyle == key
+        return Button(action: { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { pinStyle = key } }) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(selected ? mint : .white.opacity(0.55))
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(.white)
+                    Text(detail)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16))
+                    .foregroundColor(selected ? mint : .white.opacity(0.2))
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(selected ? mint.opacity(0.1) : Color.white.opacity(0.03))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11)
+                            .strokeBorder(selected ? mint.opacity(0.7) : .clear, lineWidth: 1.5)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) pin style")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
 
-    // MARK: - Header Section
-    private func headerSection(title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 28, weight: .bold, design: .rounded))
-                .foregroundColor(themeManager.accentColor)
-            
-            Text(subtitle)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(.secondary)
+    // MARK: - Shortcut
+    private var shortcutCard: some View {
+        card(icon: "command", title: "Keyboard Shortcut") {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pin or unpin")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.white)
+                    Text("Opens the picker, or unpins the pinned window")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.white.opacity(0.5))
+                }
+                Spacer()
+                KeyboardShortcuts.Recorder("", name: .pinAppShortcut)
+            }
         }
     }
 
-    // MARK: - Startup Section
-    private func startupSection() -> some View {
-        settingsCard {
-            VStack(alignment: .leading, spacing: 16) {
-                sectionTitle("Startup", icon: "power")
-                
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Launch at Login")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.primary)
-                        
-                        Text("Automatically start Pinnacle when you log in")
-                            .font(.system(size: 13))
-                            .foregroundColor(.secondary)
+    // MARK: - Startup
+    private var startupCard: some View {
+        card(icon: "power", title: "Startup") {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Launch at login")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.white)
+                    Text("Start Pinnacle automatically when you log in")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.white.opacity(0.5))
+                }
+                Spacer()
+                LaunchAtLogin.Toggle()
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(mint)
+            }
+        }
+    }
+
+    // MARK: - Behavior
+    private var behaviorCard: some View {
+        card(icon: "gearshape.2", title: "Behavior") {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Restore last pin")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.white)
+                    Text("Re-pin the last pinned app after a restart")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.white.opacity(0.5))
+                }
+                Spacer()
+                Toggle("", isOn: $isAppPersistenceEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(mint)
+            }
+        }
+    }
+
+    // MARK: - Appearance
+    private var appearanceCard: some View {
+        card(icon: "paintbrush", title: "Appearance") {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    ForEach(ThemeMode.allCases, id: \.rawValue) { mode in
+                        themeButton(mode: mode)
                     }
-                    
                     Spacer()
-                    
-                    LaunchAtLogin.Toggle()
-                        .scaleEffect(0.8)
-                        .accentColor(themeManager.accentColor)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Launch Pinnacle at login")
-            }
-        }
-    }
 
-    // MARK: - Shortcuts Section
-    private func shortcutsSection() -> some View {
-        settingsCard {
-            VStack(alignment: .leading, spacing: 16) {
-                sectionTitle("Keyboard Shortcuts", icon: "command")
-                
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Pin Window Shortcut")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundColor(.primary)
-                            
-                            Text("Quickly pin or unpin the active window")
-                                .font(.system(size: 13))
-                                .foregroundColor(.secondary)
-                        }
-                        
-                        Spacer()
-                        
-                        KeyboardShortcuts.Recorder("", name: .pinAppShortcut)
-                            .accentColor(themeManager.accentColor)
+                Divider().background(Color.white.opacity(0.08))
+
+                Text("Accent")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.white.opacity(0.5))
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.fixed(32), spacing: 10), count: 8),
+                    spacing: 10
+                ) {
+                    ForEach(Colors.accentColors, id: \.hex) { color in
+                        colorButton(color: color)
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Set shortcut for pinning windows")
                 }
             }
         }
     }
 
-    // MARK: - Behavior Section
-    private func behaviorSection() -> some View {
-        settingsCard {
-            VStack(alignment: .leading, spacing: 16) {
-                sectionTitle("Behavior", icon: "gearshape.2")
-                
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Persist Last Pinned App")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.primary)
-                        
-                        Text("Remember pinned windows after app restart")
-                            .font(.system(size: 13))
-                            .foregroundColor(.secondary)
-                    }
-                    
-                    Spacer()
-                    
-                    Toggle("", isOn: $isAppPersistenceEnabled)
-                        .toggleStyle(SwitchToggleStyle())
-                        .scaleEffect(0.8)
-                        .accentColor(themeManager.accentColor)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Persist last pinned app after restart")
-
-                Divider()
-                    .background(Color.secondary.opacity(0.3))
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Ghost Mode")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.primary)
-
-                        Text("Pin without screen recording: covered windows show a placeholder card instead of live content")
-                            .font(.system(size: 13))
-                            .foregroundColor(.secondary)
-                    }
-
-                    Spacer()
-
-                    Toggle("", isOn: $ghostPinMode)
-                        .toggleStyle(SwitchToggleStyle())
-                        .scaleEffect(0.8)
-                        .accentColor(themeManager.accentColor)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Ghost mode: pin without screen recording")
-            }
-        }
-    }
-
-    // MARK: - Appearance Section
-    private func appearanceSection() -> some View {
-        settingsCard {
-            VStack(alignment: .leading, spacing: 20) {
-                sectionTitle("Appearance", icon: "paintbrush")
-                
-                // Theme Mode
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Theme Mode")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(.primary)
-                    
-                    HStack(spacing: 12) {
-                        ForEach(ThemeMode.allCases, id: \.rawValue) { mode in
-                            themeButton(mode: mode)
-                        }
-                        Spacer()
-                    }
-                    .accessibilityLabel("Select theme mode")
-                }
-                
-                Divider()
-                    .background(Color.secondary.opacity(0.3))
-                
-                // Accent Color
-                accentColorSection()
-            }
-        }
-    }
-
-    // MARK: - Theme Button
     private func themeButton(mode: ThemeMode) -> some View {
-        Button(action: {
+        let selected = themeManager.selectedThemeMode == mode
+        return Button(action: {
             withAnimation(.easeInOut(duration: 0.2)) {
                 themeManager.selectedThemeMode = mode
             }
         }) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: themeIcon(for: mode))
-                    .font(.system(size: 12, weight: .medium))
-                
+                    .font(.system(size: 11, weight: .medium))
                 Text(mode.rawValue)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
             }
-            .foregroundColor(themeManager.selectedThemeMode == mode ? .white : themeManager.accentColor)
-            .padding(.horizontal, 12)
+            .foregroundColor(selected ? Color(hex: "#0B241E")! : .white.opacity(0.7))
+            .padding(.horizontal, 11)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(themeManager.selectedThemeMode == mode ? themeManager.accentColor : Color.clear)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(themeManager.accentColor.opacity(0.5), lineWidth: 1)
-                    )
+                Capsule().fill(selected ? mint : Color.white.opacity(0.06))
             )
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(.plain)
         .accessibilityLabel("\(mode.rawValue) theme")
     }
 
-    // MARK: - Accent Color Section
-    private func accentColorSection() -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Accent Color")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(.primary)
-            
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.fixed(36), spacing: 10), count: 6),
-                spacing: 10
-            ) {
-                ForEach(Colors.accentColors, id: \.hex) { color in
-                    colorButton(color: color)
-                }
-            }
-        }
-    }
-
-    // MARK: - Color Button
     private func colorButton(color: (name: String, hex: String)) -> some View {
-        Button(action: {
+        let selected = themeManager.selectedAccentColorHex == color.hex
+        return Button(action: {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                 themeManager.setAccentColor(hex: color.hex)
             }
         }) {
             Circle()
                 .fill(Color(hex: color.hex) ?? .blue)
-                .frame(width: 28, height: 28)
+                .frame(width: 24, height: 24)
                 .overlay(
                     Circle()
-                        .stroke(Color.white, lineWidth: 2)
-                        .opacity(themeManager.selectedAccentColorHex == color.hex ? 1 : 0)
-                        .scaleEffect(themeManager.selectedAccentColorHex == color.hex ? 1.3 : 1)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: themeManager.selectedAccentColorHex)
+                        .strokeBorder(Color.white, lineWidth: selected ? 2 : 0)
                 )
-                .scaleEffect(themeManager.selectedAccentColorHex == color.hex ? 1.1 : 1)
+                .scaleEffect(selected ? 1.12 : 1)
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(.plain)
         .accessibilityLabel("Select \(color.name)")
-        .accessibilityHint("Tap to set \(color.name) as the accent color")
     }
 
-    // MARK: - Helper Views
-    private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack {
+    // MARK: - Card chrome
+    private func card<Content: View>(icon: String, title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(mint)
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white)
+            }
             content()
         }
-        .padding(20)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(NSColor.controlBackgroundColor))
-                .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+            RoundedRectangle(cornerRadius: 14)
+                .fill(Color.white.opacity(0.045))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
+                )
         )
     }
 
-    private func sectionTitle(_ title: String, icon: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(themeManager.accentColor)
-            
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(.primary)
-        }
-    }
-
-    // MARK: - Helper Functions
     private func themeIcon(for mode: ThemeMode) -> String {
         switch mode {
         case .light:
@@ -297,13 +283,6 @@ struct SettingsView: View {
         default:
             return "circle.lefthalf.filled"
         }
-    }
-
-    private func getAppVersion() -> String {
-        if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
-            return version
-        }
-        return "Unknown"
     }
 }
 

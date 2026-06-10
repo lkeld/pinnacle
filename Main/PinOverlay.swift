@@ -12,6 +12,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
     // no capture, no Screen Recording permission, no system capture pill
     enum Style {
         case mirror
+        case snapshot
         case ghost
     }
 
@@ -77,8 +78,37 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         delayedStop = nil
         guard let window = overlayWindow, !window.isVisible else { return }
         window.orderFrontRegardless()
-        if style == .mirror {
+        switch style {
+        case .mirror:
             startStreamIfNeeded()
+        case .snapshot:
+            captureStill()
+        case .ghost:
+            break
+        }
+    }
+
+    // One still per cover event: shows real content without a running stream,
+    // so the system capture pill never persists
+    private func captureStill() {
+        guard #available(macOS 14.0, *) else { return }
+        Task {
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                  let target = content.windows.first(where: { $0.windowID == targetWindowID }),
+                  target.frame.width > 0 else { return }
+            let config = SCStreamConfiguration()
+            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+            config.width = Int(target.frame.width * scale)
+            config.height = Int(target.frame.height * scale)
+            config.showsCursor = false
+            config.ignoreShadowsDisplay = true
+            config.ignoreShadowsSingleWindow = true
+            let filter = SCContentFilter(desktopIndependentWindow: target)
+            guard let cgImage = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { return }
+            await MainActor.run {
+                self.contentLayer?.contents = cgImage
+                self.removePlaceholder()
+            }
         }
     }
 
