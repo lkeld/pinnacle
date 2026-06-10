@@ -381,6 +381,7 @@ class WindowManager {
         window.backgroundColor = .clear // Transparent to allow glass effect
 
         window.contentView = NSHostingView(rootView: makePickerView())
+        window.acceptsMouseMovedEvents = true
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         appSelectionWindow = window
@@ -412,6 +413,7 @@ class WindowManager {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // Same identifier as the popup window so the picker's key monitor applies
         popover.contentViewController?.view.window?.identifier = NSUserInterfaceItemIdentifier("appSelectionPopup")
+        popover.contentViewController?.view.window?.acceptsMouseMovedEvents = true
         NSApp.activate(ignoringOtherApps: true)
         pickerPopover = popover
 
@@ -849,6 +851,15 @@ struct PinnableWindow {
     let title: String
 }
 
+// Live on-screen frames of picker items, for manual hover hit-testing:
+// AppKit's tracking areas inside a scroll view stick to the initial viewport
+private struct ItemFramesKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
 struct AppSelectionView: View {
     let apps: [NSRunningApplication]
     let pinnedIDs: Set<CGWindowID>
@@ -864,10 +875,11 @@ struct AppSelectionView: View {
     @State private var windowPreviews: [CGWindowID: NSImage] = [:]
     @State private var dismissing = false
     @State private var selectedIndex: Int = 0
-    @State private var hoveredApp: String?
     @State private var isAppearing = false
     @State private var searchText = ""
     @State private var keyMonitor: Any?
+    @State private var mouseMonitor: Any?
+    @State private var itemFrames: [Int: CGRect] = [:]
     @EnvironmentObject private var themeManager: ThemeManager
     @FocusState private var isSearchFocused: Bool
     
@@ -969,17 +981,47 @@ struct AppSelectionView: View {
                     return handleKeyPress(keyCode: event.keyCode) ? nil : event
                 }
             }
+            if mouseMonitor == nil {
+                mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
+                    guard event.window?.identifier?.rawValue == "appSelectionPopup",
+                          let content = event.window?.contentView,
+                          let hosting = Self.findHostingView(content) else { return event }
+                    // NSHostingView is flipped, so its local space matches
+                    // SwiftUI's .global space the item frames are reported in
+                    let point = hosting.convert(event.locationInWindow, from: nil)
+                    if let hit = itemFrames.first(where: { $0.value.contains(point) })?.key,
+                       hit != selectedIndex {
+                        selectedIndex = hit
+                    }
+                    return event
+                }
+            }
         }
         .onDisappear {
             if let keyMonitor {
                 NSEvent.removeMonitor(keyMonitor)
             }
             keyMonitor = nil
+            if let mouseMonitor {
+                NSEvent.removeMonitor(mouseMonitor)
+            }
+            mouseMonitor = nil
+        }
+        .onPreferenceChange(ItemFramesKey.self) { frames in
+            itemFrames = frames
         }
         .onChange(of: searchText) { _ in
             selectedIndex = 0
         }
         .preferredColorScheme(.dark)
+    }
+
+    static func findHostingView(_ view: NSView) -> NSView? {
+        if String(describing: type(of: view)).contains("NSHostingView") { return view }
+        for subview in view.subviews {
+            if let found = findHostingView(subview) { return found }
+        }
+        return nil
     }
 
     private func dismiss() {
@@ -1112,17 +1154,15 @@ struct AppSelectionView: View {
                                 windowCount: windowCounts[app.processIdentifier] ?? 0,
                                 isPinnedApp: pinnedApps.contains(app.processIdentifier),
                                 isSelected: index == selectedIndex,
-                                isHovered: hoveredApp == appName,
                                 themeManager: themeManager,
                                 onTap: {
                                     selectedIndex = index
                                     choose(app)
-                                },
-                                onHover: { isHovered in
-                                    hoveredApp = isHovered ? appName : nil
-                                    if isHovered {
-                                        selectedIndex = index
-                                    }
+                                }
+                            )
+                            .background(
+                                GeometryReader { geometry in
+                                    Color.clear.preference(key: ItemFramesKey.self, value: [index: geometry.frame(in: .global)])
                                 }
                             )
                             .id(index)
@@ -1370,10 +1410,12 @@ struct AppSelectionView: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .background(
+                                GeometryReader { geometry in
+                                    Color.clear.preference(key: ItemFramesKey.self, value: [index: geometry.frame(in: .global)])
+                                }
+                            )
                             .id(index)
-                            .onHover { hovering in
-                                if hovering { selectedIndex = index }
-                            }
                         }
                     }
                     .padding(.vertical, 10)
@@ -1403,11 +1445,9 @@ struct AppItemView: View {
     let windowCount: Int
     let isPinnedApp: Bool
     let isSelected: Bool
-    let isHovered: Bool
     let themeManager: ThemeManager
     let onTap: () -> Void
-    let onHover: (Bool) -> Void
-    
+
     @State private var isPressed = false
     
     var body: some View {
@@ -1460,10 +1500,7 @@ struct AppItemView: View {
             // clips against the scroll view or window edge
             .background(
                 RoundedRectangle(cornerRadius: 14)
-                    .fill(
-                        isSelected ? themeManager.accentColor.opacity(0.14) :
-                        (isHovered ? Color.white.opacity(0.07) : Color.white.opacity(0.035))
-                    )
+                    .fill(isSelected ? themeManager.accentColor.opacity(0.14) : Color.white.opacity(0.035))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
                             .strokeBorder(
@@ -1476,8 +1513,6 @@ struct AppItemView: View {
         }
         .buttonStyle(.plain)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isSelected)
-        .animation(.easeInOut(duration: 0.2), value: isHovered)
-        .onHover(perform: onHover)
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in isPressed = true }
