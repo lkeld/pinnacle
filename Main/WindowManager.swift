@@ -19,6 +19,7 @@ class WindowManager {
     private var statusItem: NSStatusItem?
     private var pinTimer: Timer?
     private var settingsWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
     private var appSelectionWindow: NSWindow?
     private var unpinNotificationWindow: NSWindow?
     private var pinNotificationWindow: NSWindow?
@@ -417,6 +418,12 @@ class WindowManager {
         settingsMenuItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "Preferences")
         menu.addItem(settingsMenuItem)
 
+        // Setup guide
+        let setupMenuItem = NSMenuItem(title: "Setup Guide", action: #selector(openOnboarding), keyEquivalent: "")
+        setupMenuItem.target = self
+        setupMenuItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "Setup Guide")
+        menu.addItem(setupMenuItem)
+
         // Separator
         menu.addItem(.separator())
 
@@ -433,6 +440,57 @@ class WindowManager {
 
         statusItem.menu = menu
         print("Menu items updated, menu assigned to statusItem")
+    }
+
+    // Show onboarding on launch when setup is incomplete: first run, or a
+    // required permission is missing (e.g. revoked, or the binary changed)
+    func showOnboardingIfNeeded() {
+        let completed = defaults.bool(forKey: "hasCompletedOnboarding")
+        let needsAccessibility = !Permissions.accessibilityGranted
+        let needsScreenRecording = Permissions.screenRecordingRequired
+            && !Permissions.screenRecordingGranted
+            && !defaults.bool(forKey: "skippedScreenRecording")
+        guard !completed || needsAccessibility || needsScreenRecording else { return }
+        showOnboarding()
+    }
+
+    func showOnboarding() {
+        if let window = onboardingWindow {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 600),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.center()
+        window.title = "Welcome to Pinnacle"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        window.standardWindowButton(.zoomButton)?.isHidden = true
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear
+
+        let contentView = OnboardingView { [weak self] in
+            self?.onboardingWindow?.close()
+            self?.onboardingWindow = nil
+        }
+        window.contentView = NSHostingView(rootView: contentView)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        onboardingWindow = window
+
+        print("Onboarding window opened")
+    }
+
+    @objc private func openOnboarding() {
+        showOnboarding()
     }
 
     // Open settings window
@@ -570,9 +628,9 @@ class WindowManager {
         guard CGPreflightScreenCaptureAccess() else {
             if !requestedScreenCapture {
                 requestedScreenCapture = true
-                print("Overlay fallback: requesting Screen Recording permission")
-                CGRequestScreenCaptureAccess()
-                statusText = "Grant Screen Recording, then relaunch Pinnacle"
+                print("Overlay fallback: screen recording needed, showing setup guide")
+                statusText = "Grant Screen Recording in the setup guide"
+                showOnboarding()
                 updateMenuItems()
             }
             return
