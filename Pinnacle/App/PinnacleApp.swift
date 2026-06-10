@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct AlwaysOnTopApp: App {
+struct PinnacleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     var body: some Scene {

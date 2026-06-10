@@ -1,13 +1,13 @@
 //
-//  AlwaysOnTopUITestsLaunchTests.swift
-//  AlwaysOnTopUITests
+//  PinnacleUITestsLaunchTests.swift
+//  PinnacleUITests
 //
 //  Created by Abhishek olkha on 31/05/25.
 //
 
 import XCTest
 
-final class AlwaysOnTopUITestsLaunchTests: XCTestCase {
+final class PinnacleUITestsLaunchTests: XCTestCase {
 
     override class var runsForEachTargetApplicationUIConfiguration: Bool {
         true

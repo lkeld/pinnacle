@@ -1,13 +1,13 @@
 //
-//  AlwaysOnTopUITests.swift
-//  AlwaysOnTopUITests
+//  PinnacleUITests.swift
+//  PinnacleUITests
 //
 //  Created by Abhishek olkha on 31/05/25.
 //
 
 import XCTest
 
-final class AlwaysOnTopUITests: XCTestCase {
+final class PinnacleUITests: XCTestCase {
 
     override func setUpWithError() throws {
         // Put setup code here. This method is called before the invocation of each test method in the class.

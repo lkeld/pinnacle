@@ -12,7 +12,7 @@ set -euo pipefail
 TEAM_ID="${1:-${PINNACLE_TEAM_ID:-}}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-pinnacle}"
 SIGN_ID="Developer ID Application"
-SCHEME="AlwaysOnTop"
+SCHEME="Pinnacle"
 APP_NAME="Pinnacle"
 
 if [[ -z "$TEAM_ID" ]]; then
@@ -24,11 +24,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$ROOT/build/release"
 APP="$BUILD/Build/Products/Release/$APP_NAME.app"
 DMG="$ROOT/dist/$APP_NAME.dmg"
-VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$ROOT/AlwaysOnTop/Info.plist" 2>/dev/null || echo 1.0)"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$ROOT/Pinnacle/Resources/Info.plist" 2>/dev/null || echo 1.0)"
 
 echo "==> Building $APP_NAME $VERSION (Developer ID, hardened runtime)"
 rm -rf "$BUILD"
-xcodebuild -project "$ROOT/AlwaysOnTop.xcodeproj" -scheme "$SCHEME" -configuration Release \
+xcodebuild -project "$ROOT/Pinnacle.xcodeproj" -scheme "$SCHEME" -configuration Release \
   -derivedDataPath "$BUILD" \
   CODE_SIGN_STYLE=Manual \
   "CODE_SIGN_IDENTITY=$SIGN_ID" \

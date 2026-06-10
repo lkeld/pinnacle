@@ -1,6 +1,6 @@
 //
-//  AlwaysOnTopTests.swift
-//  AlwaysOnTopTests
+//  PinnacleTests.swift
+//  PinnacleTests
 //
 //  Created by Abhishek olkha on 31/05/25.
 //
@@ -8,7 +8,7 @@
 import XCTest
 @testable import Pinnacle
 
-final class AlwaysOnTopTests: XCTestCase {
+final class PinnacleTests: XCTestCase {
 
     override func setUpWithError() throws {
         // Put setup code here. This method is called before the invocation of each test method in the class.

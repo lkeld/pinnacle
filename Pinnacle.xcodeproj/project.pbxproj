@@ -7,15 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		82B73E622DEAE0E900920F32 /* AlwaysOnTopApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E612DEAE0E900920F32 /* AlwaysOnTopApp.swift */; };
+		82B73E622DEAE0E900920F32 /* PinnacleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E612DEAE0E900920F32 /* PinnacleApp.swift */; };
 		82B73E662DEAE0EA00920F32 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 82B73E652DEAE0EA00920F32 /* Assets.xcassets */; };
 		82B73E692DEAE0EA00920F32 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 82B73E682DEAE0EA00920F32 /* Preview Assets.xcassets */; };
-		82B73E742DEAE0EB00920F32 /* AlwaysOnTopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E732DEAE0EB00920F32 /* AlwaysOnTopTests.swift */; };
+		82B73E742DEAE0EB00920F32 /* PinnacleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E732DEAE0EB00920F32 /* PinnacleTests.swift */; };
 		AA00000000000000000000B1 /* SettingsRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000F1 /* SettingsRenderTests.swift */; };
 		AA00000000000000000000B4 /* OnboardingRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000F4 /* OnboardingRenderTests.swift */; };
 		AA00000000000000000000B7 /* PickerHoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000F7 /* PickerHoverTests.swift */; };
-		82B73E7E2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E7D2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift */; };
-		82B73E802DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E7F2DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift */; };
+		82B73E7E2DEAE0EB00920F32 /* PinnacleUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E7D2DEAE0EB00920F32 /* PinnacleUITests.swift */; };
+		82B73E802DEAE0EB00920F32 /* PinnacleUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E7F2DEAE0EB00920F32 /* PinnacleUITestsLaunchTests.swift */; };
 		82B73E912DEAE10500920F32 /* WindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B73E8C2DEAE10500920F32 /* WindowManager.swift */; };
 		AA00000000000000000000B2 /* PinOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000F2 /* PinOverlay.swift */; };
 		AA00000000000000000000B3 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000F3 /* OnboardingView.swift */; };
@@ -33,31 +33,31 @@
 			containerPortal = 82B73E562DEAE0E800920F32 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 82B73E5D2DEAE0E900920F32;
-			remoteInfo = AlwaysOnTop;
+			remoteInfo = Pinnacle;
 		};
 		82B73E7A2DEAE0EB00920F32 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 82B73E562DEAE0E800920F32 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 82B73E5D2DEAE0E900920F32;
-			remoteInfo = AlwaysOnTop;
+			remoteInfo = Pinnacle;
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		82B73E5E2DEAE0E900920F32 /* AlwaysOnTop.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AlwaysOnTop.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		82B73E612DEAE0E900920F32 /* AlwaysOnTopApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopApp.swift; sourceTree = "<group>"; };
+		82B73E5E2DEAE0E900920F32 /* Pinnacle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Pinnacle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		82B73E612DEAE0E900920F32 /* PinnacleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnacleApp.swift; sourceTree = "<group>"; };
 		82B73E652DEAE0EA00920F32 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		82B73E682DEAE0EA00920F32 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
-		82B73E6A2DEAE0EB00920F32 /* AlwaysOnTop.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AlwaysOnTop.entitlements; sourceTree = "<group>"; };
-		82B73E6F2DEAE0EB00920F32 /* AlwaysOnTopTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AlwaysOnTopTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		82B73E732DEAE0EB00920F32 /* AlwaysOnTopTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopTests.swift; sourceTree = "<group>"; };
+		82B73E6A2DEAE0EB00920F32 /* Pinnacle.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Pinnacle.entitlements; sourceTree = "<group>"; };
+		82B73E6F2DEAE0EB00920F32 /* PinnacleTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PinnacleTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		82B73E732DEAE0EB00920F32 /* PinnacleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnacleTests.swift; sourceTree = "<group>"; };
 		AA00000000000000000000F1 /* SettingsRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRenderTests.swift; sourceTree = "<group>"; };
 		AA00000000000000000000F4 /* OnboardingRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingRenderTests.swift; sourceTree = "<group>"; };
 		AA00000000000000000000F7 /* PickerHoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerHoverTests.swift; sourceTree = "<group>"; };
-		82B73E792DEAE0EB00920F32 /* AlwaysOnTopUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AlwaysOnTopUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		82B73E7D2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopUITests.swift; sourceTree = "<group>"; };
-		82B73E7F2DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysOnTopUITestsLaunchTests.swift; sourceTree = "<group>"; };
+		82B73E792DEAE0EB00920F32 /* PinnacleUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PinnacleUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		82B73E7D2DEAE0EB00920F32 /* PinnacleUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnacleUITests.swift; sourceTree = "<group>"; };
+		82B73E7F2DEAE0EB00920F32 /* PinnacleUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnacleUITestsLaunchTests.swift; sourceTree = "<group>"; };
 		82B73E8C2DEAE10500920F32 /* WindowManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WindowManager.swift; sourceTree = "<group>"; };
 		AA00000000000000000000F2 /* PinOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinOverlay.swift; sourceTree = "<group>"; };
 		AA00000000000000000000F3 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -95,35 +95,12 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		82B67D0C2DEB63CA00CB70FF /* Utils */ = {
-			isa = PBXGroup;
-			children = (
-				82B73E8E2DEAE10500920F32 /* AppDelegate.swift */,
-				82B73E8D2DEAE10500920F32 /* Constants.swift */,
-				82B73E902DEAE10500920F32 /* ThemeManager.swift */,
-			);
-			path = Utils;
-			sourceTree = "<group>";
-		};
-		82B67D0D2DEB641200CB70FF /* Main */ = {
-			isa = PBXGroup;
-			children = (
-				82B73E8F2DEAE10500920F32 /* SettingsView.swift */,
-				82B73E8C2DEAE10500920F32 /* WindowManager.swift */,
-				AA00000000000000000000F2 /* PinOverlay.swift */,
-				AA00000000000000000000F3 /* OnboardingView.swift */,
-			);
-			path = Main;
-			sourceTree = "<group>";
-		};
 		82B73E552DEAE0E800920F32 = {
 			isa = PBXGroup;
 			children = (
-				82B67D0D2DEB641200CB70FF /* Main */,
-				82B67D0C2DEB63CA00CB70FF /* Utils */,
-				82B73E602DEAE0E900920F32 /* AlwaysOnTop */,
-				82B73E722DEAE0EB00920F32 /* AlwaysOnTopTests */,
-				82B73E7C2DEAE0EB00920F32 /* AlwaysOnTopUITests */,
+				82B73E602DEAE0E900920F32 /* Pinnacle */,
+				82B73E722DEAE0EB00920F32 /* PinnacleTests */,
+				82B73E7C2DEAE0EB00920F32 /* PinnacleUITests */,
 				82B73E5F2DEAE0E900920F32 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -131,23 +108,70 @@
 		82B73E5F2DEAE0E900920F32 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				82B73E5E2DEAE0E900920F32 /* AlwaysOnTop.app */,
-				82B73E6F2DEAE0EB00920F32 /* AlwaysOnTopTests.xctest */,
-				82B73E792DEAE0EB00920F32 /* AlwaysOnTopUITests.xctest */,
+				82B73E5E2DEAE0E900920F32 /* Pinnacle.app */,
+				82B73E6F2DEAE0EB00920F32 /* PinnacleTests.xctest */,
+				82B73E792DEAE0EB00920F32 /* PinnacleUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		82B73E602DEAE0E900920F32 /* AlwaysOnTop */ = {
+		82B73E602DEAE0E900920F32 /* Pinnacle */ = {
+			isa = PBXGroup;
+			children = (
+				AAA0000000000000000A0001 /* App */,
+				AAA0000000000000000A0002 /* Pinning */,
+				AAA0000000000000000A0003 /* Interface */,
+				AAA0000000000000000A0004 /* Support */,
+				AAA0000000000000000A0005 /* Resources */,
+			);
+			path = Pinnacle;
+			sourceTree = "<group>";
+		};
+		AAA0000000000000000A0001 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				82B73E612DEAE0E900920F32 /* PinnacleApp.swift */,
+				82B73E8E2DEAE10500920F32 /* AppDelegate.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		AAA0000000000000000A0002 /* Pinning */ = {
+			isa = PBXGroup;
+			children = (
+				82B73E8C2DEAE10500920F32 /* WindowManager.swift */,
+				AA00000000000000000000F2 /* PinOverlay.swift */,
+			);
+			path = Pinning;
+			sourceTree = "<group>";
+		};
+		AAA0000000000000000A0003 /* Interface */ = {
+			isa = PBXGroup;
+			children = (
+				AA00000000000000000000F3 /* OnboardingView.swift */,
+				82B73E8F2DEAE10500920F32 /* SettingsView.swift */,
+			);
+			path = Interface;
+			sourceTree = "<group>";
+		};
+		AAA0000000000000000A0004 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				82B73E8D2DEAE10500920F32 /* Constants.swift */,
+				82B73E902DEAE10500920F32 /* ThemeManager.swift */,
+			);
+			path = Support;
+			sourceTree = "<group>";
+		};
+		AAA0000000000000000A0005 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
 				82B73E962DEAE1A600920F32 /* Info.plist */,
-				82B73E612DEAE0E900920F32 /* AlwaysOnTopApp.swift */,
 				82B73E652DEAE0EA00920F32 /* Assets.xcassets */,
-				82B73E6A2DEAE0EB00920F32 /* AlwaysOnTop.entitlements */,
+				82B73E6A2DEAE0EB00920F32 /* Pinnacle.entitlements */,
 				82B73E672DEAE0EA00920F32 /* Preview Content */,
 			);
-			path = AlwaysOnTop;
+			path = Resources;
 			sourceTree = "<group>";
 		};
 		82B73E672DEAE0EA00920F32 /* Preview Content */ = {
@@ -158,32 +182,32 @@
 			path = "Preview Content";
 			sourceTree = "<group>";
 		};
-		82B73E722DEAE0EB00920F32 /* AlwaysOnTopTests */ = {
+		82B73E722DEAE0EB00920F32 /* PinnacleTests */ = {
 			isa = PBXGroup;
 			children = (
-				82B73E732DEAE0EB00920F32 /* AlwaysOnTopTests.swift */,
+				82B73E732DEAE0EB00920F32 /* PinnacleTests.swift */,
 				AA00000000000000000000F1 /* SettingsRenderTests.swift */,
 				AA00000000000000000000F4 /* OnboardingRenderTests.swift */,
 				AA00000000000000000000F7 /* PickerHoverTests.swift */,
 			);
-			path = AlwaysOnTopTests;
+			path = PinnacleTests;
 			sourceTree = "<group>";
 		};
-		82B73E7C2DEAE0EB00920F32 /* AlwaysOnTopUITests */ = {
+		82B73E7C2DEAE0EB00920F32 /* PinnacleUITests */ = {
 			isa = PBXGroup;
 			children = (
-				82B73E7D2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift */,
-				82B73E7F2DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift */,
+				82B73E7D2DEAE0EB00920F32 /* PinnacleUITests.swift */,
+				82B73E7F2DEAE0EB00920F32 /* PinnacleUITestsLaunchTests.swift */,
 			);
-			path = AlwaysOnTopUITests;
+			path = PinnacleUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		82B73E5D2DEAE0E900920F32 /* AlwaysOnTop */ = {
+		82B73E5D2DEAE0E900920F32 /* Pinnacle */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 82B73E832DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "AlwaysOnTop" */;
+			buildConfigurationList = 82B73E832DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "Pinnacle" */;
 			buildPhases = (
 				82B73E5A2DEAE0E900920F32 /* Sources */,
 				82B73E5B2DEAE0E900920F32 /* Frameworks */,
@@ -193,18 +217,18 @@
 			);
 			dependencies = (
 			);
-			name = AlwaysOnTop;
+			name = Pinnacle;
 			packageProductDependencies = (
 				82B73E992DEAE4F100920F32 /* KeyboardShortcuts */,
 				82B73E9C2DEAEBDC00920F32 /* LaunchAtLogin */,
 			);
-			productName = AlwaysOnTop;
-			productReference = 82B73E5E2DEAE0E900920F32 /* AlwaysOnTop.app */;
+			productName = Pinnacle;
+			productReference = 82B73E5E2DEAE0E900920F32 /* Pinnacle.app */;
 			productType = "com.apple.product-type.application";
 		};
-		82B73E6E2DEAE0EB00920F32 /* AlwaysOnTopTests */ = {
+		82B73E6E2DEAE0EB00920F32 /* PinnacleTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 82B73E862DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "AlwaysOnTopTests" */;
+			buildConfigurationList = 82B73E862DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "PinnacleTests" */;
 			buildPhases = (
 				82B73E6B2DEAE0EB00920F32 /* Sources */,
 				82B73E6C2DEAE0EB00920F32 /* Frameworks */,
@@ -215,14 +239,14 @@
 			dependencies = (
 				82B73E712DEAE0EB00920F32 /* PBXTargetDependency */,
 			);
-			name = AlwaysOnTopTests;
-			productName = AlwaysOnTopTests;
-			productReference = 82B73E6F2DEAE0EB00920F32 /* AlwaysOnTopTests.xctest */;
+			name = PinnacleTests;
+			productName = PinnacleTests;
+			productReference = 82B73E6F2DEAE0EB00920F32 /* PinnacleTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		82B73E782DEAE0EB00920F32 /* AlwaysOnTopUITests */ = {
+		82B73E782DEAE0EB00920F32 /* PinnacleUITests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 82B73E892DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "AlwaysOnTopUITests" */;
+			buildConfigurationList = 82B73E892DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "PinnacleUITests" */;
 			buildPhases = (
 				82B73E752DEAE0EB00920F32 /* Sources */,
 				82B73E762DEAE0EB00920F32 /* Frameworks */,
@@ -233,9 +257,9 @@
 			dependencies = (
 				82B73E7B2DEAE0EB00920F32 /* PBXTargetDependency */,
 			);
-			name = AlwaysOnTopUITests;
-			productName = AlwaysOnTopUITests;
-			productReference = 82B73E792DEAE0EB00920F32 /* AlwaysOnTopUITests.xctest */;
+			name = PinnacleUITests;
+			productName = PinnacleUITests;
+			productReference = 82B73E792DEAE0EB00920F32 /* PinnacleUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 /* End PBXNativeTarget section */
@@ -261,7 +285,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 82B73E592DEAE0E800920F32 /* Build configuration list for PBXProject "AlwaysOnTop" */;
+			buildConfigurationList = 82B73E592DEAE0E800920F32 /* Build configuration list for PBXProject "Pinnacle" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -278,9 +302,9 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				82B73E5D2DEAE0E900920F32 /* AlwaysOnTop */,
-				82B73E6E2DEAE0EB00920F32 /* AlwaysOnTopTests */,
-				82B73E782DEAE0EB00920F32 /* AlwaysOnTopUITests */,
+				82B73E5D2DEAE0E900920F32 /* Pinnacle */,
+				82B73E6E2DEAE0EB00920F32 /* PinnacleTests */,
+				82B73E782DEAE0EB00920F32 /* PinnacleUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -316,7 +340,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				82B73E622DEAE0E900920F32 /* AlwaysOnTopApp.swift in Sources */,
+				82B73E622DEAE0E900920F32 /* PinnacleApp.swift in Sources */,
 				82B73E912DEAE10500920F32 /* WindowManager.swift in Sources */,
 				AA00000000000000000000B2 /* PinOverlay.swift in Sources */,
 				AA00000000000000000000B3 /* OnboardingView.swift in Sources */,
@@ -331,7 +355,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				82B73E742DEAE0EB00920F32 /* AlwaysOnTopTests.swift in Sources */,
+				82B73E742DEAE0EB00920F32 /* PinnacleTests.swift in Sources */,
 				AA00000000000000000000B1 /* SettingsRenderTests.swift in Sources */,
 				AA00000000000000000000B4 /* OnboardingRenderTests.swift in Sources */,
 				AA00000000000000000000B7 /* PickerHoverTests.swift in Sources */,
@@ -342,8 +366,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				82B73E802DEAE0EB00920F32 /* AlwaysOnTopUITestsLaunchTests.swift in Sources */,
-				82B73E7E2DEAE0EB00920F32 /* AlwaysOnTopUITests.swift in Sources */,
+				82B73E802DEAE0EB00920F32 /* PinnacleUITestsLaunchTests.swift in Sources */,
+				82B73E7E2DEAE0EB00920F32 /* PinnacleUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -352,12 +376,12 @@
 /* Begin PBXTargetDependency section */
 		82B73E712DEAE0EB00920F32 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 82B73E5D2DEAE0E900920F32 /* AlwaysOnTop */;
+			target = 82B73E5D2DEAE0E900920F32 /* Pinnacle */;
 			targetProxy = 82B73E702DEAE0EB00920F32 /* PBXContainerItemProxy */;
 		};
 		82B73E7B2DEAE0EB00920F32 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 82B73E5D2DEAE0E900920F32 /* AlwaysOnTop */;
+			target = 82B73E5D2DEAE0E900920F32 /* Pinnacle */;
 			targetProxy = 82B73E7A2DEAE0EB00920F32 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -487,18 +511,18 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CODE_SIGN_ENTITLEMENTS = AlwaysOnTop/AlwaysOnTop.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Pinnacle/Resources/Pinnacle.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Pinnacle Dev";
 				CODE_SIGN_STYLE = Manual;
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_ASSET_PATHS = "\"AlwaysOnTop/Preview Content\"";
+				DEVELOPMENT_ASSET_PATHS = "\"Pinnacle/Resources/Preview Content\"";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = AlwaysOnTop/Info.plist;
+				INFOPLIST_FILE = Pinnacle/Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Pinnacle;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -521,18 +545,18 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
-				CODE_SIGN_ENTITLEMENTS = AlwaysOnTop/AlwaysOnTop.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Pinnacle/Resources/Pinnacle.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Pinnacle Dev";
 				CODE_SIGN_STYLE = Manual;
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_ASSET_PATHS = "\"AlwaysOnTop/Preview Content\"";
+				DEVELOPMENT_ASSET_PATHS = "\"Pinnacle/Resources/Preview Content\"";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = AlwaysOnTop/Info.plist;
+				INFOPLIST_FILE = Pinnacle/Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Pinnacle;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -600,7 +624,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TEST_TARGET_NAME = AlwaysOnTop;
+				TEST_TARGET_NAME = Pinnacle;
 			};
 			name = Debug;
 		};
@@ -617,14 +641,14 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TEST_TARGET_NAME = AlwaysOnTop;
+				TEST_TARGET_NAME = Pinnacle;
 			};
 			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		82B73E592DEAE0E800920F32 /* Build configuration list for PBXProject "AlwaysOnTop" */ = {
+		82B73E592DEAE0E800920F32 /* Build configuration list for PBXProject "Pinnacle" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				82B73E812DEAE0EB00920F32 /* Debug */,
@@ -633,7 +657,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		82B73E832DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "AlwaysOnTop" */ = {
+		82B73E832DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "Pinnacle" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				82B73E842DEAE0EB00920F32 /* Debug */,
@@ -642,7 +666,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		82B73E862DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "AlwaysOnTopTests" */ = {
+		82B73E862DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "PinnacleTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				82B73E872DEAE0EB00920F32 /* Debug */,
@@ -651,7 +675,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		82B73E892DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "AlwaysOnTopUITests" */ = {
+		82B73E892DEAE0EB00920F32 /* Build configuration list for PBXNativeTarget "PinnacleUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				82B73E8A2DEAE0EB00920F32 /* Debug */,
