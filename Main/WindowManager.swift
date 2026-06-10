@@ -17,6 +17,8 @@ class WindowManager {
     private var selectedApp: NSRunningApplication?
     private var isPinned: Bool = false
     private var statusItem: NSStatusItem?
+    private var statusMenu = NSMenu()
+    private var pickerPopover: NSPopover?
     private var pinTimer: Timer?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -86,30 +88,56 @@ class WindowManager {
         KeyboardShortcuts.onKeyUp(for: .pinAppShortcut) { [weak self] in
             guard let self = self else { return }
             if self.isPinned {
-                // Unpin the current app if pinned
-                if let app = self.selectedApp, let pid = app.processIdentifier as pid_t?, AXIsProcessTrusted() {
-                    let axApp = AXUIElementCreateApplication(pid)
-                    if let window = self.getAccessibleWindow(from: axApp) {
-                        self.togglePinState(for: window) // Unpins since isPinned is true
-                        self.showUnpinNotification() // Show unpin notification
-                    } else {
-                        self.statusText = "Error: Cannot access window"
-                        print("Unpin failed: Error accessing window")
-                    }
-                }
-                self.appSelectionWindow?.close()
-                self.appSelectionWindow = nil
-            } else if self.appSelectionWindow != nil {
-                // Close the selection window if open and no selection made
-                self.appSelectionWindow?.close()
-                self.appSelectionWindow = nil
-                print("App selection window closed via shortcut")
+                self.unpinCurrentApp()
+                self.closePicker()
+            } else if self.appSelectionWindow != nil || self.pickerPopover?.isShown == true {
+                self.closePicker()
+                print("App selection closed via shortcut")
             } else {
                 // Show popup to select a new app
                 self.showAppSelectionPopup()
             }
         }
         print("Keyboard shortcut listener set up for pinAppShortcut")
+    }
+
+    private func unpinCurrentApp() {
+        guard let app = selectedApp, AXIsProcessTrusted() else { return }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        if let window = getAccessibleWindow(from: axApp) {
+            togglePinState(for: window)
+            showUnpinNotification()
+        } else {
+            statusText = "Error: Cannot access window"
+            print("Unpin failed: Error accessing window")
+        }
+    }
+
+    // Shared by the shortcut popup and the menu bar popover
+    private func pinApp(named appName: String?) {
+        appSelected(appName)
+        guard let appName = appName, let app = runningApps.first(where: { $0.localizedName == appName }) else { return }
+        selectedApp = app
+        if AXIsProcessTrusted() {
+            let axApp = AXUIElementCreateApplication(app.processIdentifier)
+            if let window = getAccessibleWindow(from: axApp) {
+                togglePinState(for: window)
+                showPinNotification()
+            } else {
+                statusText = "Error: Cannot access window"
+                print("Pin failed: Error accessing window")
+            }
+        } else {
+            statusText = "Error: Accessibility permissions required"
+            print("Pin failed: Accessibility permissions not granted")
+        }
+    }
+
+    private func closePicker() {
+        appSelectionWindow?.close()
+        appSelectionWindow = nil
+        pickerPopover?.close()
+        pickerPopover = nil
     }
 
     // Show popup for app selection
@@ -123,44 +151,27 @@ class WindowManager {
             appSelectionWindow = nil
         }
 
-        // Create new window with title bar but without minimize/close buttons
+        // Chromeless glass card: content extends under a hidden title bar
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 320),
-            styleMask: [.titled],
+            styleMask: [.titled, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.center()
         window.title = "Select App to Pin"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.identifier = NSUserInterfaceItemIdentifier("appSelectionPopup")
         window.level = .floating
         window.isReleasedWhenClosed = false
         window.backgroundColor = .clear // Transparent to allow glass effect
 
-        // Set up SwiftUI content for app selection
         let contentView = AppSelectionView(
             apps: runningApps,
             onSelect: { [weak self] appName in
-                guard let self = self else { return }
-                self.appSelected(appName)
-                if let appName = appName, let app = self.runningApps.first(where: { $0.localizedName == appName }) {
-                    self.selectedApp = app
-                    if AXIsProcessTrusted() {
-                        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-                        if let window = self.getAccessibleWindow(from: axApp) {
-                            self.togglePinState(for: window)
-                            self.showPinNotification() // Show pin notification
-                        } else {
-                            self.statusText = "Error: Cannot access window"
-                            print("Popup pin failed: Error accessing window")
-                        }
-                    } else {
-                        self.statusText = "Error: Accessibility permissions required"
-                        print("Popup pin failed: Accessibility permissions not granted")
-                    }
-                }
-                self.appSelectionWindow?.close()
-                self.appSelectionWindow = nil
+                self?.pinApp(named: appName)
+                self?.closePicker()
             }
         )
         .environmentObject(themeManager) // Pass ThemeManager to the view
@@ -171,6 +182,37 @@ class WindowManager {
         appSelectionWindow = window
 
         print("App selection popup opened")
+    }
+
+    // Picker anchored to the menu bar icon, for mouse-first pinning
+    private func togglePickerPopover() {
+        if let popover = pickerPopover, popover.isShown {
+            closePicker()
+            return
+        }
+        updateRunningApps()
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentSize = NSSize(width: 400, height: 440)
+        let contentView = AppSelectionView(
+            apps: runningApps,
+            onSelect: { [weak self] appName in
+                self?.pinApp(named: appName)
+                self?.closePicker()
+            }
+        )
+        .environmentObject(themeManager)
+        popover.contentViewController = NSHostingController(rootView: contentView)
+
+        guard let button = statusItem?.button else { return }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        // Same identifier as the popup window so the picker's key monitor applies
+        popover.contentViewController?.view.window?.identifier = NSUserInterfaceItemIdentifier("appSelectionPopup")
+        NSApp.activate(ignoringOtherApps: true)
+        pickerPopover = popover
+
+        print("Picker popover opened")
     }
 
     // Show unpin notification
@@ -361,6 +403,9 @@ class WindowManager {
             systemIcon?.size = NSSize(width: 18, height: 18) // Set the size of the icon
             button.image = systemIcon
             button.title = "" // Remove the text title
+            button.target = self
+            button.action = #selector(statusItemClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         } else {
             print("Failed to create status bar item button")
         }
@@ -368,12 +413,22 @@ class WindowManager {
         print("Status bar item setup completed, statusItem: \(String(describing: statusItem))")
     }
 
+    // Left click mirrors the shortcut (pick or unpin); right click shows the menu
+    @objc private func statusItemClicked() {
+        guard let event = NSApp.currentEvent else { return }
+        if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            statusItem?.menu = statusMenu
+            statusItem?.button?.performClick(nil)
+            statusItem?.menu = nil // keep left clicks reaching the action
+        } else if isPinned {
+            unpinCurrentApp()
+        } else {
+            togglePickerPopover()
+        }
+    }
+
     // Update status bar menu items
     private func updateMenuItems() {
-        guard let statusItem = statusItem else {
-            print("Cannot update menu items: statusItem is nil")
-            return
-        }
         let menu = NSMenu()
 
         // App selection submenu
@@ -439,8 +494,10 @@ class WindowManager {
         quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: "Quit Application")
         menu.addItem(quitItem)
 
-        statusItem.menu = menu
-        print("Menu items updated, menu assigned to statusItem")
+        // Held for right-click only; assigning it to the status item permanently
+        // would swallow the left-click action
+        statusMenu = menu
+        print("Menu items updated")
     }
 
     // Show onboarding on launch when setup is incomplete: first run, or a
@@ -614,8 +671,10 @@ class WindowManager {
                 defaults.set(bundleID, forKey: "lastPinnedAppBundleID")
                 print("Saved pinned app bundle ID: \(bundleID)")
             }
-            // Once this system has proven raises are ignored, mirror immediately
-            if defaults.bool(forKey: "raiseIneffective"), let pid = selectedApp?.processIdentifier {
+            // Mirror immediately wherever raising is known dead: macOS 26 always
+            // ignores it, and raiseIneffective records it proven on this system
+            if Permissions.screenRecordingRequired || defaults.bool(forKey: "raiseIneffective"),
+               let pid = selectedApp?.processIdentifier {
                 startOverlayFallback(for: window, ownerPID: pid)
             }
             if pinOverlay == nil {
