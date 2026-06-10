@@ -20,6 +20,7 @@ class WindowManager {
     private var pinTimer: Timer?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
+    private var onboardingCloseObserver: Any?
     private var appSelectionWindow: NSWindow?
     private var unpinNotificationWindow: NSWindow?
     private var pinNotificationWindow: NSWindow?
@@ -479,9 +480,23 @@ class WindowManager {
 
         let contentView = OnboardingView { [weak self] in
             self?.onboardingWindow?.close()
-            self?.onboardingWindow = nil
         }
         window.contentView = NSHostingView(rootView: contentView)
+
+        // Show a Dock icon while onboarding is up so the window stays findable;
+        // drop back to menu-bar-only the moment it closes
+        NSApp.setActivationPolicy(.regular)
+        onboardingCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            NSApp.setActivationPolicy(.accessory)
+            self?.onboardingWindow = nil
+            if let observer = self?.onboardingCloseObserver {
+                NotificationCenter.default.removeObserver(observer)
+                self?.onboardingCloseObserver = nil
+            }
+        }
+
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         onboardingWindow = window
