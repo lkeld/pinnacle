@@ -4,13 +4,11 @@ import ScreenCaptureKit
 // Permission state is always read live from the system, never cached: that is
 // what lets onboarding resume at exactly the incomplete step after a relaunch.
 enum Permissions {
-    // AXIsProcessTrusted can cache a stale false in a running process after the
-    // grant lands; a real systemwide AX call reflects the live TCC state
+    // Single source of truth, same call the pin engine uses. (A systemwide AX
+    // probe was tried as a staleness workaround; on macOS 26 it reports trusted
+    // for untrusted processes, which split onboarding from reality.)
     static var accessibilityGranted: Bool {
-        if AXIsProcessTrusted() { return true }
-        var value: CFTypeRef?
-        let error = AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &value)
-        return error != .apiDisabled && error != .cannotComplete
+        AXIsProcessTrusted()
     }
 
     static var screenRecordingGranted: Bool {

@@ -502,16 +502,29 @@ class WindowManager {
         print("Menu items updated")
     }
 
-    // Show onboarding on launch when setup is incomplete: first run, or a
-    // required permission is missing (e.g. revoked, or the binary changed)
-    func showOnboardingIfNeeded() {
+    // Setup is incomplete on first run or when a required permission is
+    // missing (e.g. revoked, or the binary changed)
+    private var setupIncomplete: Bool {
         let completed = defaults.bool(forKey: "hasCompletedOnboarding")
         let needsAccessibility = !Permissions.accessibilityGranted
         let needsScreenRecording = Permissions.screenRecordingRequired
             && !Permissions.screenRecordingGranted
             && !defaults.bool(forKey: "skippedScreenRecording")
-        guard !completed || needsAccessibility || needsScreenRecording else { return }
+        return !completed || needsAccessibility || needsScreenRecording
+    }
+
+    func showOnboardingIfNeeded() {
+        guard setupIncomplete else { return }
         showOnboarding()
+    }
+
+    // Reopening a menu-bar app from Finder must do something visible
+    func handleReopen() {
+        if setupIncomplete {
+            showOnboarding()
+        } else {
+            openSettingsWindow()
+        }
     }
 
     func showOnboarding() {
