@@ -12,6 +12,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
 
     private var overlayWindow: NSWindow?
     private var contentLayer: CALayer?
+    private var placeholderLayer: CALayer?
     private var stream: SCStream?
     private var positionTimer: Timer?
     private var targetWindowID: CGWindowID = 0
@@ -91,8 +92,68 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
         view.layer?.contentsGravity = .resize
         window.contentView = view
         contentLayer = view.layer
+        installPlaceholder(in: view.layer, size: window.frame.size)
 
         overlayWindow = window
+    }
+
+    // Branded surface shown until the first captured frame arrives, so the
+    // warm-up gap doesn't read as the window vanishing
+    private func installPlaceholder(in layer: CALayer?, size: CGSize) {
+        guard let layer else { return }
+        let gradient = CAGradientLayer()
+        gradient.colors = [
+            CGColor(srgbRed: 0x1A/255, green: 0x52/255, blue: 0x44/255, alpha: 1),
+            CGColor(srgbRed: 0x0B/255, green: 0x24/255, blue: 0x1E/255, alpha: 1),
+        ]
+        gradient.startPoint = CGPoint(x: 1, y: 0)
+        gradient.endPoint = CGPoint(x: 0, y: 1)
+        gradient.frame = CGRect(origin: .zero, size: size)
+        gradient.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+
+        let config = NSImage.SymbolConfiguration(pointSize: 40, weight: .medium)
+            .applying(.init(paletteColors: [NSColor.white.withAlphaComponent(0.55)]))
+        if let symbol = NSImage(systemSymbolName: "square.3.layers.3d.top.filled", accessibilityDescription: nil)?
+            .withSymbolConfiguration(config),
+           let cgImage = symbol.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            let glyph = CALayer()
+            let glyphSize = CGSize(width: 52, height: 52)
+            glyph.contents = cgImage
+            glyph.contentsGravity = .resizeAspect
+            glyph.frame = CGRect(
+                x: (size.width - glyphSize.width) / 2,
+                y: (size.height - glyphSize.height) / 2,
+                width: glyphSize.width,
+                height: glyphSize.height
+            )
+            glyph.autoresizingMask = [.layerMinXMargin, .layerMaxXMargin, .layerMinYMargin, .layerMaxYMargin]
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.45
+            pulse.toValue = 1.0
+            pulse.duration = 0.9
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            glyph.add(pulse, forKey: "pulse")
+            gradient.addSublayer(glyph)
+        }
+
+        layer.addSublayer(gradient)
+        placeholderLayer = gradient
+    }
+
+    private func removePlaceholder() {
+        guard let placeholder = placeholderLayer else { return }
+        placeholderLayer = nil
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { placeholder.removeFromSuperlayer() }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.25
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        placeholder.add(fade, forKey: "fadeOut")
+        CATransaction.commit()
     }
 
     private func startCapture() async {
@@ -210,6 +271,7 @@ final class PinOverlay: NSObject, SCStreamDelegate, SCStreamOutput {
               let pixelBuffer = sampleBuffer.imageBuffer,
               let surface = CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue() else { return }
         contentLayer?.contents = surface
+        removePlaceholder()
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

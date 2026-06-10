@@ -24,8 +24,7 @@ class WindowManager {
     private var onboardingWindow: NSWindow?
     private var onboardingCloseObserver: Any?
     private var appSelectionWindow: NSWindow?
-    private var unpinNotificationWindow: NSWindow?
-    private var pinNotificationWindow: NSWindow?
+    private var toastWindow: NSWindow?
     private let pinCheckInterval: TimeInterval = 0.5 // Check pinning every 0.5 seconds
     private let defaults = UserDefaults.standard
     private let themeManager = ThemeManager.shared
@@ -219,54 +218,18 @@ class WindowManager {
 
     // Show unpin notification
     private func showUnpinNotification() {
-        // Close existing notification window if open
-        if let window = unpinNotificationWindow {
-            window.close()
-            unpinNotificationWindow = nil
-        }
-
-        // Create new window for notification
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 80, height: 80),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.center()
-        window.level = .screenSaver // High level to ensure visibility
-        window.isReleasedWhenClosed = false
-        window.backgroundColor = .clear // Fully transparent
-        window.hasShadow = false // No window shadow to avoid square outline
-
-        // Set up SwiftUI content for notification
-        let contentView = UnpinNotificationView()
-            .environmentObject(themeManager) // Pass ThemeManager
-        window.contentView = NSHostingView(rootView: contentView)
-        window.makeKeyAndOrderFront(nil)
-
-        unpinNotificationWindow = window
-
-        // Auto-close after 1.5 seconds
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.unpinNotificationWindow?.close()
-            self?.unpinNotificationWindow = nil
-            print("Unpin notification closed")
-        }
-
-        print("Unpin notification shown")
+        showToast(pinned: false)
     }
 
-    // Show pin notification
     private func showPinNotification() {
-        // Close existing notification window if open
-        if let window = pinNotificationWindow {
-            window.close()
-            pinNotificationWindow = nil
-        }
+        showToast(pinned: true)
+    }
 
-        // Create new window for notification
+    private func showToast(pinned: Bool) {
+        toastWindow?.close()
+
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 80, height: 80),
+            contentRect: NSRect(x: 0, y: 0, width: 280, height: 80),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -274,25 +237,24 @@ class WindowManager {
         window.center()
         window.level = .screenSaver // High level to ensure visibility
         window.isReleasedWhenClosed = false
-        window.backgroundColor = .clear // Fully transparent
-        window.hasShadow = false // No window shadow to avoid square outline
+        window.backgroundColor = .clear
+        window.hasShadow = false
 
-        // Set up SwiftUI content for notification
-        let contentView = PinNotificationView()
-            .environmentObject(themeManager) // Pass ThemeManager
+        let contentView = PinToast(pinned: pinned)
+            .environmentObject(themeManager)
         window.contentView = NSHostingView(rootView: contentView)
         window.makeKeyAndOrderFront(nil)
 
-        pinNotificationWindow = window
+        toastWindow = window
 
-        // Auto-close after 1.5 seconds
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.pinNotificationWindow?.close()
-            self?.pinNotificationWindow = nil
-            print("Pin notification closed")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            // A newer toast may own the window by now
+            guard self?.toastWindow === window else { return }
+            self?.toastWindow?.close()
+            self?.toastWindow = nil
         }
 
-        print("Pin notification shown")
+        print("Toast shown: \(pinned ? "pinned" : "unpinned")")
     }
 
     // Update list of running applications
@@ -855,8 +817,7 @@ class WindowManager {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         settingsWindow?.close()
         appSelectionWindow?.close()
-        unpinNotificationWindow?.close()
-        pinNotificationWindow?.close()
+        toastWindow?.close()
     }
 }
 
@@ -886,7 +847,7 @@ struct AppSelectionView: View {
         let appCount = filteredApps.count
         let maxColumns = 3
         let idealColumns = min(maxColumns, max(1, appCount))
-        return Array(repeating: GridItem(.flexible(), spacing: 16), count: idealColumns)
+        return Array(repeating: GridItem(.flexible(), spacing: 10), count: idealColumns)
     }
     
     var body: some View {
@@ -969,25 +930,24 @@ struct AppSelectionView: View {
     // MARK: - Header View
     private var headerView: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 18, weight: .semibold))
+            HStack(spacing: 9) {
+                Image(systemName: "square.3.layers.3d.top.filled")
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(themeManager.accentColor)
                     .accessibilityHidden(true)
-                
-                Text("Pin Application")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
+
+                Text("Pin a window")
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
                     .foregroundColor(.primary)
-                
+
                 Spacer()
-                
-                Text("\(filteredApps.count) apps")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 8)
+
+                Text("\(filteredApps.count)")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundColor(themeManager.accentColor)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 4)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Capsule())
+                    .background(Capsule().fill(themeManager.accentColor.opacity(0.13)))
             }
             
             // Search bar
@@ -1066,7 +1026,7 @@ struct AppSelectionView: View {
     // MARK: - App Grid View
     private var appGridView: some View {
         ScrollView {
-            LazyVGrid(columns: gridColumns, spacing: 16) {
+            LazyVGrid(columns: gridColumns, spacing: 10) {
                 ForEach(Array(filteredApps.enumerated()), id: \.element.processIdentifier) { index, app in
                     if let appName = app.localizedName {
                         AppItemView(
@@ -1089,9 +1049,10 @@ struct AppSelectionView: View {
                     }
                 }
             }
-            .padding(.vertical, 16)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 2)
         }
-        .scrollIndicators(.visible)
+        .scrollIndicators(.never)
     }
     
     // MARK: - Footer View
@@ -1100,14 +1061,11 @@ struct AppSelectionView: View {
             Divider()
                 .background(themeManager.accentColor.opacity(0.2))
             
-            HStack(spacing: 16) {
-                Label("↑↓ Navigate", systemImage: "arrow.up.arrow.down")
-                Label("⏎ Select", systemImage: "return")
-                Label("⎋ Cancel", systemImage: "escape")
+            HStack(spacing: 14) {
+                footerHint("\u{2191}\u{2193}", "navigate")
+                footerHint("\u{21A9}", "pin")
+                footerHint("esc", "dismiss")
             }
-            .font(.system(size: 11, weight: .medium, design: .rounded))
-            .foregroundColor(.secondary)
-            .labelStyle(.titleOnly)
         }
         .padding(.top, 8)
     }
@@ -1140,6 +1098,20 @@ struct AppSelectionView: View {
         }
     }
     
+    private func footerHint(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 5) {
+            Text(key)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundColor(themeManager.accentColor.opacity(0.9))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.08)))
+            Text(label)
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundColor(.secondary)
+        }
+    }
+
     private func selectCurrentApp() {
         guard filteredApps.indices.contains(selectedIndex) else { return }
         let selectedApp = filteredApps[selectedIndex]
@@ -1163,8 +1135,7 @@ struct AppItemView: View {
     
     var body: some View {
         Button(action: onTap) {
-            VStack(spacing: 12) {
-                // App icon with enhanced styling
+            VStack(spacing: 10) {
                 Group {
                     if let nsImage = app.icon {
                         Image(nsImage: nsImage)
@@ -1176,48 +1147,34 @@ struct AppItemView: View {
                             .foregroundColor(themeManager.accentColor.opacity(0.7))
                     }
                 }
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(
-                            isSelected ? themeManager.accentColor : .clear,
-                            lineWidth: 2
-                        )
-                )
-                .shadow(
-                    color: isSelected ? themeManager.accentColor.opacity(0.3) : .black.opacity(0.1),
-                    radius: isSelected ? 4 : 2
-                )
-                
-                // App name with better typography
+                .frame(width: 46, height: 46)
+
                 Text(appName)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundColor(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 100)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundColor(isSelected ? .primary : .primary.opacity(0.8))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 96)
             }
-            .padding(16)
-            .frame(minWidth: 120, minHeight: 120)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 104)
+            // strokeBorder stays inside the card bounds, so selection never
+            // clips against the scroll view or window edge
             .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(
+                        isSelected ? themeManager.accentColor.opacity(0.14) :
+                        (isHovered ? Color.white.opacity(0.07) : Color.white.opacity(0.035))
+                    )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(
-                                isSelected ? themeManager.accentColor.opacity(0.6) :
-                                (isHovered ? themeManager.accentColor.opacity(0.3) : .clear),
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(
+                                isSelected ? themeManager.accentColor.opacity(0.85) : .clear,
                                 lineWidth: 1.5
                             )
                     )
             )
-            .scaleEffect(isPressed ? 0.95 : (isSelected || isHovered ? 1.02 : 1.0))
-            .shadow(
-                color: .black.opacity(isSelected ? 0.15 : (isHovered ? 0.08 : 0.03)),
-                radius: isSelected ? 8 : (isHovered ? 4 : 2),
-                y: isSelected ? 4 : (isHovered ? 2 : 1)
-            )
+            .scaleEffect(isPressed ? 0.96 : 1.0)
         }
         .buttonStyle(.plain)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isSelected)
@@ -1234,103 +1191,49 @@ struct AppItemView: View {
     }
 }
 
-//  unpin notification
-struct UnpinNotificationView: View {
-    @State private var isAppearing = false
+// Branded confirmation toast shown on pin and unpin
+struct PinToast: View {
+    let pinned: Bool
+    @State private var appearing = false
     @EnvironmentObject private var themeManager: ThemeManager
 
     var body: some View {
-        ZStack {
-            if #available(macOS 26.0, *) {
-                Color.clear
-                    .glassEffect(.regular.tint(themeManager.accentColor.opacity(0.25)), in: RoundedRectangle(cornerRadius: 16))
-            } else {
-                VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
-                    .overlay(
-                        LinearGradient(
-                            gradient: Gradient(colors: [themeManager.accentColor.opacity(0.1), .white.opacity(0.1)]),
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(themeManager.accentColor.opacity(0.3), lineWidth: 1)
-                    )
-                    .shadow(color: .black.opacity(0.1), radius: 2)
-            }
-
-            Text("Unpinned")
+        HStack(spacing: 10) {
+            Image(systemName: pinned ? "square.3.layers.3d.top.filled" : "square.3.layers.3d")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(Color(hex: "#58E5AF") ?? .green)
+            Text(pinned ? "Pinned on top" : "Unpinned")
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundColor(themeManager.accentColor.opacity(0.7))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .accessibilityLabel("App unpinned")
+                .foregroundColor(.white)
         }
-        .frame(width: 80, height: 80)
-        .offset(y: isAppearing ? 0 : 10)
-        .opacity(isAppearing ? 1.0 : 0.0)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+        .background(
+            Group {
+                if #available(macOS 26.0, *) {
+                    Color.clear
+                        .glassEffect(.regular.tint((Color(hex: "#0B241E") ?? .black).opacity(0.5)), in: Capsule())
+                } else {
+                    Capsule()
+                        .fill((Color(hex: "#10342B") ?? .black).opacity(0.94))
+                        .overlay(Capsule().strokeBorder((Color(hex: "#58E5AF") ?? .green).opacity(0.25), lineWidth: 1))
+                }
+            }
+        )
+        .scaleEffect(appearing ? 1 : 0.88)
+        .opacity(appearing ? 1 : 0)
+        .offset(y: appearing ? 0 : 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                isAppearing = true
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                appearing = true
             }
-            // Fade out before window closes
-            withAnimation(.easeInOut(duration: 0.3).delay(1.2)) {
-                isAppearing = false
-            }
-        }
-        .preferredColorScheme(themeManager.themeMode.colorScheme)
-    }
-}
-
-// SwiftUI view for pin notification
-struct PinNotificationView: View {
-    @State private var isAppearing = false
-    @EnvironmentObject private var themeManager: ThemeManager
-
-    var body: some View {
-        ZStack {
-            if #available(macOS 26.0, *) {
-                Color.clear
-                    .glassEffect(.regular.tint(themeManager.accentColor.opacity(0.25)), in: RoundedRectangle(cornerRadius: 16))
-            } else {
-                VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
-                    .overlay(
-                        LinearGradient(
-                            gradient: Gradient(colors: [themeManager.accentColor.opacity(0.1), .white.opacity(0.1)]),
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(themeManager.accentColor.opacity(0.3), lineWidth: 1)
-                    )
-                    .shadow(color: .black.opacity(0.1), radius: 2)
-            }
-
-            Text("Pinned")
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundColor(themeManager.accentColor.opacity(0.7))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .accessibilityLabel("App pinned")
-        }
-        .frame(width: 80, height: 80)
-        .offset(y: isAppearing ? 0 : 10)
-        .opacity(isAppearing ? 1.0 : 0.0)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                isAppearing = true
-            }
-            // Fade out before window closes
-            withAnimation(.easeInOut(duration: 0.3).delay(1.2)) {
-                isAppearing = false
+            withAnimation(.easeInOut(duration: 0.3).delay(1.15)) {
+                appearing = false
             }
         }
-        .preferredColorScheme(themeManager.themeMode.colorScheme)
+        .preferredColorScheme(.dark)
+        .accessibilityLabel(pinned ? "App pinned" : "App unpinned")
     }
 }
 
