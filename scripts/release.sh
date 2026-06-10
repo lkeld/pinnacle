@@ -51,7 +51,7 @@ echo "==> Building DMG from the stapled app"
 mkdir -p "$ROOT/dist"
 rm -f "$DMG"
 STAGING="$(mktemp -d)"
-cp -R "$APP" "$STAGING/"
+ditto "$APP" "$STAGING/$APP_NAME.app" # ditto preserves the stapled ticket; cp -R drops it
 ln -s /Applications "$STAGING/Applications"
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGING"
