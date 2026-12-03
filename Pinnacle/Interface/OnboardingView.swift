@@ -78,8 +78,12 @@ final class OnboardingModel: ObservableObject {
     private func advanceSoon() {
         guard !advanceScheduled else { return }
         advanceScheduled = true
+        let scheduledFrom = step
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             self?.advanceScheduled = false
+            // Continue may have been clicked in the meantime; advancing again
+            // would skip a whole step (Screen Recording, typically)
+            guard self?.step == scheduledFrom else { return }
             self?.advance()
         }
     }
@@ -112,10 +116,14 @@ final class OnboardingModel: ObservableObject {
     }
 
     func requestScreenRecording() {
-        if promptedScreenRecording {
+        // macOS shows its own prompt only once per install; after that the
+        // request does nothing, so go straight to the Settings pane. Remembered
+        // across launches, or the first click after a relaunch was a dead one.
+        if promptedScreenRecording || defaults.bool(forKey: "promptedScreenRecording") {
             openSettings(pane: "Privacy_ScreenCapture")
         } else {
             promptedScreenRecording = true
+            defaults.set(true, forKey: "promptedScreenRecording")
             CGRequestScreenCaptureAccess()
         }
     }

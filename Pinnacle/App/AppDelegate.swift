@@ -11,7 +11,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationWillTerminate(_ aNotification: Notification) {
-        // Clean up resources if needed
+        windowManager?.rememberPinsForQuit()
     }
     
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
@@ -19,9 +19,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            windowManager?.handleReopen()
-        }
+        // Not gated on hasVisibleWindows: a mirror or toast counts as a visible
+        // window, and reopening from Finder would then do nothing at all
+        windowManager?.handleReopen()
         return false
     }
 }
